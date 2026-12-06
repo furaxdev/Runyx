@@ -28,6 +28,16 @@ and their licenses, checked for compatibility with MIT distribution.
 | [com.google.zxing:core](https://github.com/zxing/zxing) | Apache-2.0 — QR decoding for pairing (item 26) |
 | JUnit 4 (test only) | EPL-1.0 |
 
+### iOS app (`ios/`)
+
+No third-party dependencies: SwiftUI, Observation, `Security`
+(Keychain), AVFoundation, and VisionKit are all first-party Apple
+frameworks shipped with iOS itself, matching the dependency-free
+approach already taken for the TUI and the Android app's networking.
+[XcodeGen](https://github.com/yonaskolb/XcodeGen) (MIT) is a
+build-time-only developer tool (turns `project.yml` into a
+`.xcodeproj`) — it is never bundled into the app itself.
+
 ## Web UI (`web/`, build-time only — not embedded, only its build output is)
 
 | Package | License |

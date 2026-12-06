@@ -340,3 +340,35 @@ jobs:
           name: runyx-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  ios:
+    # Real compile verification for ios/ (SwiftUI, Liquid Glass) --
+    # written in a Linux sandbox with no Xcode/Swift compiler
+    # available, so this job (a real macOS runner with real Xcode) is
+    # the only place this code is ever actually type-checked before a
+    # maintainer opens it. Builds for the Simulator, not a real
+    # device: that needs no code-signing identity/provisioning
+    # profile, which this repo doesn't have (and shouldn't -- that's a
+    # maintainer's own Apple Developer account, not CI's), so this
+    # proves "the code compiles" without attempting to prove "the
+    # build can ship", which is still a manual step (see
+    # ios/README.md).
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Report the Xcode/SDK this runner actually has
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+      - name: Generate the Xcode project from project.yml
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build for the Simulator (no code signing needed)
+        working-directory: ios
+        run: |
+          xcodebuild -project Runyx.xcodeproj -scheme Runyx \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build

@@ -56,6 +56,16 @@ verify on real hardware.
       testDebugUnitTest` ran 4 real JUnit tests for the pairing-URL
       codec, all passing. Never run on an emulator or a real device —
       no AVD/device was available here. See docs/MANUAL_TESTS.md.
+- [~] B8 iOS — SwiftUI app mirroring the Android app's feature set
+      (pairing via live QR scan or pasted link, streaming chat,
+      push-to-talk voice), with Apple's Liquid Glass (iOS 26) on its
+      control layer and the pairing token in the Keychain rather than
+      `UserDefaults`. Written in this Linux sandbox with no Mac/Xcode
+      available, so its only real verification is
+      `.github/workflows/ci.yml`'s `ios` job on a real `macos-15`
+      GitHub Actions runner (XcodeGen → `xcodebuild` for the
+      Simulator, no code signing). Never run on a simulator or a real
+      device. See `ios/README.md` and docs/BLOCKED.md.
 
 ## M1 — Engine
 
@@ -352,3 +362,7 @@ verify on real hardware.
       installing the Android SDK command-line tools specifically to
       check this. CI job added (`.github/workflows/ci.yml`'s `android`
       job) to keep it compiling on every push.
+- [~] `ios/` — SwiftUI app (see B8 above). CI job added
+      (`.github/workflows/ci.yml`'s `ios` job, macOS runner) as the
+      only real verification available, since this sandbox has no
+      Xcode/Swift compiler to check it with directly.

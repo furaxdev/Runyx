@@ -215,5 +215,40 @@ interactive, by-eye part no CI job can check.
     one already running).
 34. **The offline flight-test**, same as Windows item 24 but on macOS.
 
+## iOS app (`ios/`) — needs a Mac, never run anywhere in this sandbox
+
+Written in a Linux sandbox with no Xcode/Swift compiler; CI only
+proves it compiles for the Simulator (see docs/BLOCKED.md). Everything
+below needs a real Mac with Xcode and, for most items, a real paired
+`runyx serve` on the same LAN.
+
+35. **First build and run**: `cd ios && xcodegen generate && open
+    Runyx.xcodeproj`, run on a Simulator, then on a real device.
+    Confirm it actually launches to the pairing screen.
+36. **Pairing, both paths**: scan a real PC's QR code (Settings → the
+    pairing screen) via VisionKit's live scanner, and separately paste
+    its `runyx://pair?...` link by hand — confirm both reach the chat
+    screen with the daemon's real models listed.
+37. **Chat, streaming and stop**: send a real message, confirm tokens
+    stream in live, and that tapping the composer's leading button
+    mid-stream (now a stop icon) actually stops generation and keeps
+    whatever partial reply had already streamed in.
+38. **Push-to-talk**: record a real clip, confirm it uploads and comes
+    back transcribed into the input, and that denying microphone
+    permission shows a clear error rather than crashing.
+39. **Keychain persistence**: pair once, force-quit the app, relaunch
+    — confirm it goes straight to chat (no re-pairing), and that
+    "Disconnect" actually clears the Keychain entry (relaunch after
+    disconnecting goes back to the pairing screen).
+40. **Liquid Glass, by eye**: confirm `.glassEffect()`/`.buttonStyle(
+    .glass/.glassProminent)` actually render as translucent glass (not
+    a fallback/flat style) on a real iOS 26 device or Simulator, on
+    both the composer bar and the pairing screen's text field/error
+    banner, in both light and dark mode.
+41. **LAN-only enforcement, by hand**: confirm a pairing code with a
+    non-private host (anything outside RFC1918/loopback/`.local`) is
+    actually refused with the `InvalidPairingCodeError` message, not
+    silently accepted.
+
 This list grows as later milestones add more hardware-dependent
 features (plugins, automation, distribution).

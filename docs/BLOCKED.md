@@ -149,3 +149,18 @@ in this sandbox, plus new code this session didn't get to. Not started.
 Push-to-talk and hands-free voice interaction (item 25) need a real audio
 input/output device to test the actual user experience (wake word
 detection, interruption while speaking). Not available in this sandbox.
+
+## No Mac/Xcode/Swift compiler for the iOS app
+
+`ios/` (B8 in FEATURES.md) was written entirely in this Linux sandbox,
+which has no Mac, no Xcode, and no Swift toolchain of any kind. It was
+never compiled, run on a simulator, or run on a real device here. The
+only verification available is `.github/workflows/ci.yml`'s new `ios`
+job, which runs XcodeGen + `xcodebuild` for the Simulator on a real
+`macos-15` GitHub Actions runner — real compiler verification, but
+only of "does it type-check against the SDK", not runtime behavior
+(does pairing actually reach a real `runyx serve`, does VisionKit's
+scanner actually focus and decode a real QR code, does Liquid Glass
+actually render and look right). See `ios/README.md` for the honest
+status and docs/MANUAL_TESTS.md for what a human with a Mac needs to
+verify.

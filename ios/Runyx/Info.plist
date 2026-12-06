@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Runyx</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+
+	<!-- Runyx only ever talks to a paired PC on the user's own LAN,
+	     always over plain http:// (see docs/DECISIONS.md, item 23 --
+	     no TLS story for a device the user pairs on their own
+	     network). NSAllowsLocalNetworking permits cleartext HTTP
+	     specifically to local-network addresses (private RFC1918
+	     ranges, loopback, .local names, link-local) without opening
+	     up arbitrary internet cleartext traffic -- parsePairingURL in
+	     Models/PairedHost.swift is the actual enforcement (refuses to
+	     pair with anything outside those ranges in the first place);
+	     this ATS exception is what lets that already-validated
+	     connection through at the OS level. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+
+	<!-- A `.local` hostname in a pairing code (mDNS) resolves through
+	     the system's local-network-aware resolver, which iOS gates
+	     behind the Local Network permission prompt, same as Bonjour
+	     browsing would be. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Runyx connects to your paired PC over your local network.</string>
+
+	<key>NSCameraUsageDescription</key>
+	<string>Runyx scans the QR code your Runyx PC shows to pair with it -- the photo is only ever decoded on this phone, never uploaded.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Runyx records a short clip when you use push-to-talk, and sends it to your paired PC to be transcribed.</string>
+
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>

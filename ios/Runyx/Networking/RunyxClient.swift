@@ -1,0 +1,129 @@
+import Foundation
+
+/// One chat message in Runyx's/OpenAI's wire shape.
+struct ChatMessage: Codable {
+    let role: String
+    let content: String
+}
+
+enum RunyxClientError: LocalizedError {
+    case badResponse(Int)
+    case noBody
+
+    var errorDescription: String? {
+        switch self {
+        case .badResponse(let code): return "request failed: HTTP \(code)"
+        case .noBody: return "empty response body"
+        }
+    }
+}
+
+/// Minimal HTTP client for a paired Runyx daemon: chat (streaming via
+/// the OpenAI-compatible endpoint), the dashboard, and voice
+/// transcription. Mirrors android/.../RunyxClient.kt's shape and
+/// behavior so both clients speak to the daemon identically.
+final class RunyxClient {
+    private let baseURL: String
+    private let token: String?
+    private let session: URLSession
+
+    init(baseURL: String, token: String?) {
+        self.baseURL = baseURL
+        self.token = token
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 60
+        self.session = URLSession(configuration: config)
+    }
+
+    private func request(_ path: String, method: String) -> URLRequest {
+        var req = URLRequest(url: URL(string: baseURL + path)!)
+        req.httpMethod = method
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token, !token.isEmpty {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        return req
+    }
+
+    /// Streams a chat completion, invoking onDelta for each content
+    /// chunk as it arrives (Server-Sent-Events parsing of "data: {...}"
+    /// lines), matching the Android client's streamChat exactly.
+    func streamChat(model: String, messages: [ChatMessage], onDelta: @escaping (String) -> Void) async throws {
+        var req = request("/v1/chat/completions", method: "POST")
+        let payload: [String: Any] = [
+            "model": model,
+            "stream": true,
+            "messages": messages.map { ["role": $0.role, "content": $0.content] },
+        ]
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (bytes, response) = try await session.bytes(for: req)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw RunyxClientError.badResponse(http.statusCode)
+        }
+
+        for try await line in bytes.lines {
+            guard line.hasPrefix("data: ") else { continue }
+            let data = String(line.dropFirst("data: ".count))
+            if data == "[DONE]" { continue }
+            guard let jsonData = data.data(using: .utf8),
+                  let chunk = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+                  let choices = chunk["choices"] as? [[String: Any]],
+                  let first = choices.first,
+                  let delta = first["delta"] as? [String: Any],
+                  let content = delta["content"] as? String,
+                  !content.isEmpty
+            else { continue }
+            onDelta(content)
+        }
+    }
+
+    /// Fetches the dashboard stats (used on the home screen).
+    func dashboard() async throws -> [String: Any] {
+        let (data, response) = try await session.data(for: request("/api/runyx/dashboard", method: "GET"))
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw RunyxClientError.badResponse(http.statusCode)
+        }
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw RunyxClientError.noBody
+        }
+        return obj
+    }
+
+    /// Lists installed models, for the model picker.
+    func models() async throws -> [String] {
+        let (data, response) = try await session.data(for: request("/v1/models", method: "GET"))
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw RunyxClientError.badResponse(http.statusCode)
+        }
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = obj["data"] as? [[String: Any]] else {
+            return []
+        }
+        return items.compactMap { $0["id"] as? String }
+    }
+
+    /// Uploads a recorded audio clip for transcription (push-to-talk),
+    /// mirroring android/.../VoiceRecorder.kt's multipart upload.
+    func transcribe(audioFileURL: URL) async throws -> String {
+        let boundary = "RunyxBoundary\(UUID().uuidString)"
+        var req = request("/api/runyx/voice/transcribe", method: "POST")
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+
+        var body = Data()
+        body.append("--\(boundary)\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"recording.m4a\"\r\n".data(using: .utf8)!)
+        body.append("Content-Type: audio/mp4\r\n\r\n".data(using: .utf8)!)
+        body.append(try Data(contentsOf: audioFileURL))
+        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+
+        let (data, response) = try await session.upload(for: req, from: body)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw RunyxClientError.badResponse(http.statusCode)
+        }
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ""
+        }
+        return obj["text"] as? String ?? ""
+    }
+}

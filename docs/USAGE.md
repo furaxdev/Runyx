@@ -157,7 +157,7 @@ interpreter_work_dir = "/home/you/runyx-interpreter-workspace"
   PATH respectively; otherwise return a clear 503.
 - `POST /api/runyx/pairing/qrcode` `{device_name}` returns a PNG QR
   code encoding a fresh device token + this machine's LAN address, for
-  the Android app's pairing screen.
+  the Android or iOS app's pairing screen.
 - `GET /api/runyx/remote/providers` / `POST /api/runyx/remote/chat`
   `{provider, ...rest is a normal chat completion body}` — opt-in
   remote-API fallback (item 28). No providers are configured by
@@ -168,6 +168,10 @@ interpreter_work_dir = "/home/you/runyx-interpreter-workspace"
   build it with Android Studio or `cd android && ./gradlew
   assembleDebug` (needs the Android SDK; this repo's CI installs it
   automatically).
+- iOS app: see `ios/README.md` — `cd ios && xcodegen generate && open
+  Runyx.xcodeproj` (needs a Mac with Xcode 26+; this repo's CI
+  compiles it for the Simulator on a macOS runner, but has never run
+  it — see docs/BLOCKED.md).
 
 ## Bench, plugins, automation (M6)
 

@@ -1,0 +1,227 @@
+import SwiftUI
+
+/// Main chat screen: text input, push-to-talk mic, and streamed
+/// replies. Mirrors android/.../ChatScreen.kt. Liquid Glass is used on
+/// the floating composer bar and its controls (the "control layer"),
+/// not on every message bubble -- matching Apple's own guidance that
+/// glass belongs on the navigation/control layer floating above
+/// content, not as a content treatment itself.
+struct ChatView: View {
+    @Bindable var viewModel: RunyxViewModel
+    @State private var input = ""
+    @State private var voiceRecorder = VoiceRecorder()
+    @FocusState private var inputFocused: Bool
+
+    private var leadingButtonIcon: String {
+        if viewModel.isStreaming { return "stop.fill" }
+        if viewModel.isRecording { return "stop.fill" }
+        return "mic.fill"
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(viewModel.messages) { message in
+                                MessageBubble(role: message.role, text: message.content)
+                                    .id(message.id)
+                            }
+                            if viewModel.isStreaming {
+                                if viewModel.liveReply.isEmpty {
+                                    TypingIndicator()
+                                } else {
+                                    MessageBubble(role: "assistant", text: viewModel.liveReply, streaming: true)
+                                        .id("live-reply")
+                                }
+                            }
+                        }
+                        .padding(12)
+                    }
+                    .onChange(of: viewModel.messages.count) { _, _ in scrollToEnd(proxy) }
+                    .onChange(of: viewModel.liveReply) { _, _ in scrollToEnd(proxy) }
+                }
+
+                if let error = viewModel.chatError {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(RunyxColor.error)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                composer
+            }
+            .background(RunyxColor.background)
+            .navigationTitle(viewModel.selectedModel ?? "Runyx")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Disconnect", role: .destructive) { viewModel.unpair() }
+                }
+            }
+        }
+    }
+
+    private var composer: some View {
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    if viewModel.isStreaming {
+                        viewModel.stopStreaming()
+                    } else {
+                        toggleRecording()
+                    }
+                } label: {
+                    Image(systemName: leadingButtonIcon)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.glass)
+                .tint(viewModel.isRecording || viewModel.isStreaming ? RunyxColor.error : nil)
+
+                TextField(viewModel.isStreaming ? "(waiting for reply...)" : "Type a message...", text: $input, axis: .vertical)
+                    .lineLimit(1...5)
+                    .focused($inputFocused)
+                    .disabled(viewModel.isTranscribing)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .glassEffect(in: .rect(cornerRadius: 20))
+
+                Button {
+                    let text = input
+                    input = ""
+                    viewModel.send(text)
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(RunyxColor.accent)
+                .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isStreaming)
+            }
+            .padding(10)
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
+    }
+
+    private func scrollToEnd(_ proxy: ScrollViewProxy) {
+        withAnimation(.easeOut(duration: 0.2)) {
+            if viewModel.isStreaming {
+                proxy.scrollTo("live-reply", anchor: .bottom)
+            } else if let last = viewModel.messages.last {
+                proxy.scrollTo(last.id, anchor: .bottom)
+            }
+        }
+    }
+
+    private func toggleRecording() {
+        if viewModel.isRecording {
+            Task {
+                viewModel.isRecording = false
+                viewModel.isTranscribing = true
+                guard let client = viewModel.currentClient() else { return }
+                do {
+                    let text = try await voiceRecorder.stopAndTranscribe(client: client)
+                    viewModel.onTranscribed(text)
+                } catch {
+                    viewModel.isTranscribing = false
+                    viewModel.chatError = "Transcription: \(error.localizedDescription)"
+                }
+            }
+        } else {
+            Task {
+                do {
+                    try await voiceRecorder.start()
+                    viewModel.isRecording = true
+                } catch {
+                    viewModel.chatError = "Microphone: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+}
+
+private struct MessageBubble: View {
+    let role: String
+    let text: String
+    var streaming: Bool = false
+
+    private var isUser: Bool { role == "user" }
+
+    var body: some View {
+        HStack {
+            if isUser { Spacer(minLength: 40) }
+            HStack(alignment: .bottom, spacing: 2) {
+                Text(text)
+                    .font(.body)
+                    .foregroundStyle(isUser ? RunyxColor.accentContrast : RunyxColor.text)
+                if streaming {
+                    BlinkingCursor(color: RunyxColor.text)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(isUser ? RunyxColor.accent : RunyxColor.surfaceSunken)
+            .clipShape(.rect(
+                topLeadingRadius: 16,
+                bottomLeadingRadius: isUser ? 16 : 4,
+                bottomTrailingRadius: isUser ? 4 : 16,
+                topTrailingRadius: 16
+            ))
+            if !isUser { Spacer(minLength: 40) }
+        }
+    }
+}
+
+private struct BlinkingCursor: View {
+    let color: Color
+    @State private var visible = true
+
+    var body: some View {
+        Rectangle()
+            .fill(color.opacity(visible ? 1 : 0.15))
+            .frame(width: 2, height: 16)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) {
+                    visible.toggle()
+                }
+            }
+    }
+}
+
+private struct TypingIndicator: View {
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { i in
+                PulsingDot(delay: Double(i) * 0.15)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(RunyxColor.surfaceSunken)
+        .clipShape(.rect(topLeadingRadius: 16, bottomLeadingRadius: 4, bottomTrailingRadius: 16, topTrailingRadius: 16))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One dot of the typing indicator, pulsing on its own delayed cycle so
+/// the three dots animate in a staggered wave rather than in lockstep.
+private struct PulsingDot: View {
+    let delay: Double
+    @State private var dim = false
+
+    var body: some View {
+        Circle()
+            .fill(RunyxColor.textMuted)
+            .frame(width: 7, height: 7)
+            .opacity(dim ? 0.25 : 1)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true).delay(delay)) {
+                    dim = true
+                }
+            }
+    }
+}

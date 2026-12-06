@@ -1338,3 +1338,80 @@ output, but no real GGUF import/serve end to end — none was available
 in this sandbox) and `docs/USAGE.md` for the user-facing walkthrough.
 `go test -race ./...` is green across the whole repo; `npm run
 check`/`build`/`test` are clean for the web change.
+
+## 2026-12-06 — `ios/`: a SwiftUI companion app, verified only by a macOS CI job
+
+Added `ios/`, a SwiftUI app mirroring `android/`'s feature set
+(pairing, streaming chat, push-to-talk voice), using Apple's Liquid
+Glass design language (iOS 26). Written entirely in this Linux
+sandbox, which has no Mac, no Xcode, and no Swift compiler. Design
+choices, and why:
+
+- **A real CI job as the only available verification, chosen
+  explicitly rather than assumed.** Every other platform target this
+  project ships (`android/`, the Windows/macOS/Linux desktop builds)
+  was verified by actually running its own toolchain in this sandbox.
+  That's impossible for iOS — Xcode doesn't run on Linux. Rather than
+  either skip verification silently or just claim the code was
+  "probably fine", a new `ios` job was added to
+  `.github/workflows/ci.yml` on a `macos-15` runner: it installs
+  XcodeGen via Homebrew, runs `xcodegen generate`, then `xcodebuild
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+  build`. Simulator + disabled signing proves "this compiles against a
+  real Xcode/iOS SDK", not "this is ready to ship" (shipping needs a
+  maintainer's own Apple Developer account — see `ios/README.md`), but
+  it's real compiler verification, which is categorically more than a
+  sandbox with no Swift toolchain at all could otherwise offer. This
+  was confirmed as the preferred path over "code with no CI, no
+  automated verification at all" before writing a line of Swift.
+- **XcodeGen (`project.yml`) instead of a hand-authored `.xcodeproj`,
+  and the generated project isn't committed.** A `.xcodeproj`'s
+  internal `.pbxproj` format is a large, fragile, mostly-opaque file —
+  authoring one by hand, blind, with no Xcode to open and verify it in,
+  is a correctness risk with no corresponding benefit over a
+  deterministic one-line generation step (`xcodegen generate`,
+  documented in `ios/README.md`). `*.xcodeproj`/`*.xcworkspace` are
+  gitignored for the same reason `internal/webui/dist`'s *source* npm
+  lockfile is committed but build output isn't: generated artifacts
+  that are one command away don't belong in version control.
+- **A static, hand-written `Info.plist` (via `INFOPLIST_FILE`), not
+  XcodeGen's `GENERATE_INFOPLIST_FILE` + flat `INFOPLIST_KEY_*`
+  settings.** The app needs `NSAppTransportSecurity` ->
+  `NSAllowsLocalNetworking` (a nested dictionary) to allow cleartext
+  HTTP to the paired PC's LAN address, matching this project's
+  existing "no TLS story for LAN pairing yet" posture (item 23 above).
+  Flat `INFOPLIST_KEY_*` build settings can only express string-valued
+  top-level keys, not nested dictionaries — a traditional static
+  `Info.plist` file is the lower-risk, unambiguous choice for something
+  this can't be compile-tested against locally.
+- **Keychain for the pairing token, not `UserDefaults`.** The first
+  draft used `UserDefaults` (byte-for-byte mirroring Android's
+  `SharedPreferences` choice in `PairingStore.kt`). Furax asked for
+  Keychain explicitly instead, so `Storage/PairingStore.swift` uses the
+  `Security` framework's `SecItem*` APIs directly (delete-then-add
+  upsert, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` — readable
+  after first unlock, never iCloud-synced or backed up to another
+  device, since this token is only meaningful on this one phone paired
+  to one specific PC).
+- **Live QR scanning (VisionKit's `DataScannerViewController`), not a
+  photo-then-decode flow like Android's.** Android's zxing-based
+  "snap a photo, decode it" approach was a reasonable choice there (no
+  built-in live scanner API as convenient), but iOS 16+ ships a native
+  live scanner for free — matching the platform's own idiom was judged
+  more valuable than forcing byte-for-byte parity with Android's
+  implementation detail. The pairing URL parsing and LAN-only
+  validation it feeds into (`Models/PairedHost.swift`) ARE kept in
+  exact parity with Android's `Pairing.kt`.
+- **Liquid Glass on the control layer only, not on every message
+  bubble.** `.glassEffect()`/`GlassEffectContainer`/`.buttonStyle(.glass
+  /.glassProminent)` are used on the composer bar, its buttons, the
+  pairing screen's text field and error banner — never on chat message
+  content. This matches Apple's own stated guidance that glass belongs
+  on navigation/controls floating above content, not as a content
+  treatment; it also keeps the transcript itself legible and consistent
+  with `Theme.swift`'s warm, no-gradients palette (same values as
+  `web/src/lib/theme.css` and `android/.../Theme.kt`).
+
+Nothing here was run on a simulator or a real device — see
+`docs/BLOCKED.md`. `ios/README.md` states this status plainly rather
+than implying the app was ever actually launched.
