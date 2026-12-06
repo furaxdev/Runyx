@@ -1415,3 +1415,32 @@ choices, and why:
 Nothing here was run on a simulator or a real device — see
 `docs/BLOCKED.md`. `ios/README.md` states this status plainly rather
 than implying the app was ever actually launched.
+
+## 2026-12-06 — Real CI failure: the `ios` job's runner defaulted to Xcode 16.4, which has no iOS 26 SDK
+
+The first push of the `ios` job above (on `runs-on: macos-15`) failed
+for real, with real Swift compiler errors — exactly what choosing a
+CI-verification approach over "no verification at all" was supposed to
+surface. The errors were not bugs in the app's own code:
+`cannot find 'GlassEffectContainer' in scope`,
+`reference to member 'glass'/'glassProminent' cannot be resolved
+without a contextual type` — every Liquid Glass API the app uses.
+`xcodebuild -showsdks` (the job's own diagnostic step) showed why:
+`macos-15`'s *default* Xcode on that runner image is 16.4, whose SDK
+only goes up to iOS 18.5 — Liquid Glass is an iOS 26 SDK feature, and
+Xcode 16.4 predates it entirely.
+
+Fix: switched to `runs-on: macos-26` (whose default Xcode is already
+26.x) and added an explicit "select the newest installed Xcode 26.x"
+step (`ls -d /Applications/Xcode_26*.app | sort -V | tail -1`, then
+`sudo xcode-select -s`) before the build, rather than trusting
+whatever that runner image's default happens to be at any given time —
+GitHub's own `runner-images` docs note the default Xcode version on an
+image changes over time, and both `macos-15` and `macos-26` runner
+images are documented to carry several Xcode 26.x installs side by
+side with their older default, so pinning explicitly is what actually
+makes "build against the iOS 26 SDK" a stable guarantee rather than a
+coincidence of which Xcode a given runner image happens to default to
+this week. If no `Xcode_26*.app` is found at all, the step fails fast
+with a clear message and a listing of what IS installed, rather than
+proceeding to a confusing downstream SDK-mismatch error.

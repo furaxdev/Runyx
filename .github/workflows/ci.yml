@@ -352,12 +352,29 @@ jobs:
     # maintainer's own Apple Developer account, not CI's), so this
     # proves "the code compiles" without attempting to prove "the
     # build can ship", which is still a manual step (see
-    # ios/README.md).
-    runs-on: macos-15
+    # ios/README.md). macos-26's default Xcode is already 26.x, but
+    # the "select the newest Xcode 26.x" step below pins to it
+    # explicitly rather than trusting the runner image's current
+    # default, since that default changes over time (see
+    # docs/DECISIONS.md) -- Liquid Glass (.glassEffect(),
+    # GlassEffectContainer, .buttonStyle(.glass/.glassProminent)) only
+    # exists in the iOS 26 SDK, which ships with Xcode 26, not the
+    # Xcode 16.x these runners also still carry as their old default.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Select the newest installed Xcode 26.x (this app's code needs the iOS 26 SDK for Liquid Glass)
+        run: |
+          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$latest" ]; then
+            echo "No Xcode 26.x install found on this runner. What IS installed:" >&2
+            ls /Applications | grep -i xcode >&2
+            exit 1
+          fi
+          echo "Selecting $latest"
+          sudo xcode-select -s "$latest/Contents/Developer"
       - name: Report the Xcode/SDK this runner actually has
         run: |
           xcodebuild -version
