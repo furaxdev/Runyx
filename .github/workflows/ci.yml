@@ -389,3 +389,39 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
             build
+      - name: Build an unsigned .ipa for real-device sideloading
+        # A second build, this time for a real device (-sdk iphoneos, not
+        # the Simulator above) with code signing turned off entirely. No
+        # Apple Developer account or certificate exists in this repo or in
+        # CI (and shouldn't -- that's a maintainer's own account, never
+        # committed), so this can't produce something installable as-is.
+        # It's meant to be re-signed on a Windows/Linux machine with
+        # Sideloadly (or similar) using the user's own free Apple ID,
+        # entirely without a Mac -- see ios/README.md's "Installing on a
+        # real iPhone without a Mac" section.
+        working-directory: ios
+        run: |
+          xcodebuild -project Runyx.xcodeproj -scheme Runyx \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          app_path=$(find build/Build/Products -maxdepth 2 -name "Runyx.app" | head -1)
+          if [ -z "$app_path" ]; then
+            echo "Runyx.app not found under build/Build/Products:" >&2
+            find build/Build/Products >&2
+            exit 1
+          fi
+          mkdir -p Payload
+          cp -r "$app_path" Payload/
+          zip -r Runyx-unsigned.ipa Payload
+      - name: Upload the unsigned .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: runyx-ios-unsigned-ipa
+          path: ios/Runyx-unsigned.ipa
+          retention-days: 14

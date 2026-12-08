@@ -62,10 +62,13 @@ verify on real hardware.
       control layer and the pairing token in the Keychain rather than
       `UserDefaults`. Written in this Linux sandbox with no Mac/Xcode
       available, so its only real verification is
-      `.github/workflows/ci.yml`'s `ios` job on a real `macos-15`
-      GitHub Actions runner (XcodeGen → `xcodebuild` for the
-      Simulator, no code signing). Never run on a simulator or a real
-      device. See `ios/README.md` and docs/BLOCKED.md.
+      `.github/workflows/ci.yml`'s `ios` job on a real `macos-26`
+      GitHub Actions runner (XcodeGen → `xcodebuild`, both for the
+      Simulator and, unsigned, for a real device — the real-device
+      build is also uploaded as a workflow artifact so it can be
+      sideloaded onto a real iPhone with Sideloadly, no Mac needed, see
+      ios/README.md). Never run on a simulator or a real device by the
+      author. See `ios/README.md` and docs/BLOCKED.md.
 
 ## M1 — Engine
 

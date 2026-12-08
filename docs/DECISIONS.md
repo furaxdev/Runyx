@@ -1444,3 +1444,49 @@ coincidence of which Xcode a given runner image happens to default to
 this week. If no `Xcode_26*.app` is found at all, the step fails fast
 with a clear message and a listing of what IS installed, rather than
 proceeding to a confusing downstream SDK-mismatch error.
+
+## 2026-12-08 — `ios` CI job also builds and uploads an unsigned `.ipa`, for sideloading without a Mac
+
+Real-device testing of `ios/` needs *some* iPhone-capable build to
+exist; a maintainer with no Mac has no Xcode to produce one locally.
+Design choice, and why this is the right one rather than a Mac VM:
+
+- **An unsigned `.ipa` built by CI, re-signed locally by the user's own
+  Sideloadly + their own (free) Apple ID, is strictly simpler than
+  virtualizing macOS to get a Simulator or a Mac-hosted device build.**
+  A Simulator run was never actually the goal here — testing the app
+  on a *real* iPhone (real camera for VisionKit's QR scanner, real
+  AVAudioRecorder, a real Keychain, a real pairing round-trip to a real
+  `runyx serve` on the LAN) is, and a Simulator can't exercise any of
+  that convincingly anyway. Sideloadly performs exactly the signing
+  step Xcode's "Run on my own device" would, just from a PC instead of
+  from Xcode — no Mac, virtual or real, is actually necessary for this.
+- **A second `xcodebuild` invocation, not a replacement of the existing
+  Simulator one.** The Simulator build (added in the entry above) stays
+  as the fast, code-signing-free compile check that runs regardless of
+  whether anyone ever sideloads anything; the new `-sdk iphoneos
+  -destination 'generic/platform=iOS'` build additionally proves the
+  code also compiles for a real device's architecture/SDK slice, which
+  is not guaranteed by a Simulator-only build (different SDK, can catch
+  real-device-only code paths the Simulator build wouldn't).
+- **`CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+  CODE_SIGN_IDENTITY=""` (not a provisioning profile checked into the
+  repo).** No Apple Developer account's certificate belongs in a public
+  CI config, maintainer's or otherwise — that's exactly the kind of
+  credential this project's §7 security posture keeps out of the repo
+  entirely (same reasoning as "no signing key embedded yet" for
+  `internal/update`, see the 2026-11-21 entry above). The unsigned
+  `Payload/Runyx.app` zipped into an `.ipa` is installable precisely
+  because Sideloadly does the signing afterward, locally, with
+  credentials that never touch this repository or its CI.
+- **14-day artifact retention**, matching this project's existing
+  "don't keep build output forever" instinct (the packaging scripts in
+  `scripts/package/` don't publish anything automatically either) —
+  long enough to grab a build for the commit you care about, short
+  enough not to accumulate unbounded storage for files that are, after
+  all, unsigned and only useful as a sideloading input.
+
+See `ios/README.md`'s "Installing on a real iPhone without a Mac"
+section for the actual steps, and docs/BLOCKED.md for what sideloading
+still doesn't verify (nothing here replaces an App Store Connect/
+TestFlight-signed build for actual distribution to other testers).

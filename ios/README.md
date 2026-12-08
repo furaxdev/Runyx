@@ -7,14 +7,15 @@ Liquid Glass design language (iOS 26+).
 **Honest status**: this was written in a Linux sandbox with no Mac, no
 Xcode, and no Swift compiler available -- it was never built or run by
 the author. CI (`.github/workflows/ci.yml`'s `ios` job) compiles it for
-the Simulator on a real macOS runner on every push, which is the only
-real verification it has had. If that job is green, the code at least
-type-checks against a real Xcode/iOS SDK; it has never been run on a
-simulator or a real device, so runtime behavior (does pairing actually
-work against a real `runyx serve`, does the camera scanner actually
-focus and decode, does the Liquid Glass styling actually look right) is
-unverified. Treat the first real run on a Mac as part of bringing this
-up, not as a formality.
+both the Simulator and a real device on a real macOS runner on every
+push, which is the only real verification it has had. If that job is
+green, the code at least type-checks against a real Xcode/iOS SDK; it
+has never actually been run on a simulator or a real device by the
+author, so runtime behavior (does pairing actually work against a real
+`runyx serve`, does the camera scanner actually focus and decode, does
+the Liquid Glass styling actually look right) is unverified. Treat the
+first real run -- on a Mac, or sideloaded per the section below -- as
+part of bringing this up, not as a formality.
 
 ## Requirements
 
@@ -40,6 +41,41 @@ Pick a Simulator or your own device as the run destination and hit Run.
 For a real device, Xcode will ask you to pick a Team (your Apple ID is
 enough for local development, no paid Developer Program needed just to
 run it on your own phone via Xcode).
+
+## Installing on a real iPhone without a Mac
+
+You don't need a Mac, Xcode, or even the Simulator just to run this on
+your own phone to test it. Every push to this repo, CI
+(`.github/workflows/ci.yml`'s `ios` job) also builds an **unsigned**
+`.ipa` for a real device and uploads it as a workflow artifact
+(`runyx-ios-unsigned-ipa`, kept for 14 days). To install it:
+
+1. Find the `ios` job's run for the commit you want (GitHub -> Actions),
+   open it, and download the `runyx-ios-unsigned-ipa` artifact -- it's
+   a zip containing `Runyx-unsigned.ipa`.
+2. On a Windows or Linux PC, install **[Sideloadly](https://sideloadly.io)**
+   and Apple's **Apple Mobile Device Support** driver (installing
+   iTunes from apple.com, even without using it, is the easiest way to
+   get this driver on Windows).
+3. Plug your iPhone in by USB, open Sideloadly, drag `Runyx-unsigned.ipa`
+   into it, enter your (free) Apple ID when it asks, and click Start.
+   Sideloadly re-signs the app with your Apple ID's personal signing
+   identity and installs it directly -- this is the same signing
+   Xcode would do for a "Run on my own device" build, just done from a
+   PC instead of from Xcode.
+4. First launch: on the iPhone, go to Settings -> General -> VPN &
+   Device Management, and trust the developer certificate under your
+   Apple ID's entry.
+5. **A free Apple ID's signature expires after 7 days** (a paid Apple
+   Developer Program membership extends this to a year, see below) --
+   after that, the app stops launching until you re-sideload it with
+   Sideloadly again (same steps, no new download needed unless the
+   code changed).
+
+This needs no macOS anywhere, virtual or real -- and tests the actual
+app on actual hardware (VisionKit's camera scanner, AVAudioRecorder,
+Keychain, real pairing to a real `runyx serve` on your LAN), which the
+CI job's Simulator-only compile check never did and never could.
 
 ## Getting it onto TestFlight
 
