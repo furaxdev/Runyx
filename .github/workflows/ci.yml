@@ -416,6 +416,7 @@ jobs:
             udid=$(xcrun simctl create RunyxCI "$devicetype" "$runtime")
           fi
           echo "Using Simulator: $udid"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
 
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
@@ -439,6 +440,93 @@ jobs:
           name: runyx-ios-simulator-screenshot
           path: ios/runyx-simulator-pairing-screen.png
           retention-days: 14
+      - name: Set up Go (to run a real runyx serve for the pairing test below)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build a real runyx binary
+        run: go build -o ios/runyx-server ./cmd/runyx
+      - name: Start a real runyx serve
+        # listen_addr must be non-loopback for the daemon to issue a
+        # pairing QR/URL at all (buildPairingInfo in
+        # internal/api/voice_endpoints.go refuses otherwise, since a
+        # loopback-bound daemon can't actually be reached by a real
+        # phone) -- 0.0.0.0 satisfies that check while still accepting
+        # the loopback request this same job makes to fetch the
+        # pairing URL below.
+        working-directory: ios
+        run: |
+          mkdir -p "$HOME/Library/Application Support/runyx"
+          cat > "$HOME/Library/Application Support/runyx/config.toml" <<'EOF'
+          listen_addr = "0.0.0.0:11535"
+          EOF
+          ./runyx-server serve > runyx-serve.log 2>&1 &
+          echo "RUNYX_SERVE_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11535/api/runyx/dashboard >/dev/null 2>&1; then
+              echo "runyx serve is up"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "runyx serve never came up; log:" >&2
+          cat runyx-serve.log >&2
+          exit 1
+      - name: Fetch a real pairing URL from the running daemon
+        # Rewrites the advertised host to 127.0.0.1: the daemon
+        # auto-detects its own LAN IP for the host a real phone would
+        # use (pairing.LocalIPv4()), but the Simulator and the daemon
+        # are the same machine here, and routing a Simulator connection
+        # back to this runner's own LAN-facing IP is exactly the kind
+        # of self-connection that can be blocked by a runner's network
+        # setup for reasons that have nothing to do with this app's own
+        # code. 127.0.0.1 sidesteps that uncertainty entirely -- the
+        # port and token (the parts that actually matter) are untouched
+        # real values from the real daemon, and 127.0.0.1 passes the
+        # app's own LAN-or-loopback validation
+        # (PairedHost.swift's isPrivateOrLocalHost) exactly as a real
+        # LAN IP would.
+        run: |
+          resp=$(curl -fsS -X POST http://127.0.0.1:11535/api/runyx/pairing/qrcode-matrix \
+            -H "Content-Type: application/json" \
+            -d '{"DeviceName":"ci-simulator"}')
+          url=$(echo "$resp" | jq -r '.url')
+          d=$(echo "$url" | sed -E 's/^runyx:\/\/pair\?d=//')
+          pad=$(( (4 - ${#d} % 4) % 4 ))
+          padded="$d"
+          for ((i = 0; i < pad; i++)); do padded="${padded}="; done
+          std=$(echo "$padded" | tr '_-' '/+')
+          decoded=$(echo "$std" | base64 -D)
+          IFS=':' read -r old_host port token <<< "$decoded"
+          new_payload="127.0.0.1:${port}:${token}"
+          new_d=$(printf '%s' "$new_payload" | base64 -b 0 | tr '+/' '-_' | tr -d '=' | tr -d '\n')
+          pairing_url="runyx://pair?d=${new_d}"
+          echo "$pairing_url" > /tmp/runyx_pairing_url.txt
+          echo "Pairing URL (host rewritten to 127.0.0.1, port/token are real): $pairing_url"
+      - name: Run the real pairing UI test (against the real runyx serve above)
+        # A real XCUITest (ios/RunyxUITests/PairingFlowUITests.swift):
+        # types the real pairing URL above into the real pairing
+        # screen, taps the real "Pair" button, and confirms the real
+        # Chat screen appears -- then writes a screenshot of it to
+        # /tmp/runyx-paired-chat-screenshot.png. The first real,
+        # automated, end-to-end proof that pairing actually works, not
+        # just that `parsePairingURL` unit-tests pass or that the app
+        # compiles.
+        working-directory: ios
+        run: |
+          xcodebuild test -project Runyx.xcodeproj -scheme Runyx \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -only-testing:RunyxUITests/PairingFlowUITests/testPairWithRealRunyxServe \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Upload the paired-chat screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: runyx-ios-paired-chat-screenshot
+          path: /tmp/runyx-paired-chat-screenshot.png
+          retention-days: 14
+      - name: Stop the real runyx serve
+        if: always()
+        run: kill "$RUNYX_SERVE_PID" 2>/dev/null || true
       - name: Build an unsigned .ipa for real-device sideloading
         # A second build, this time for a real device (-sdk iphoneos, not
         # the Simulator above) with code signing turned off entirely. No

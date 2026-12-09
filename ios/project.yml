@@ -24,3 +24,19 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Runyx/Info.plist
         ENABLE_PREVIEWS: true
+    scheme:
+      testTargets:
+        - RunyxUITests
+  # UI test target (CI-only, see .github/workflows/ci.yml's "ios" job):
+  # drives the real app, via XCUITest, through pairing against a real
+  # `runyx serve` the CI job starts -- not a mock, not a unit test of
+  # the parsing logic alone, the actual SwiftUI pairing screen typing a
+  # real pairing URL and tapping the real "Pair" button.
+  RunyxUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: RunyxUITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.furax.runyx.RunyxUITests

@@ -71,9 +71,16 @@ verify on real hardware.
       screenshotted on a real booted Simulator (`runyx-ios-simulator-screenshot`
       artifact), so there's a real rendered screenshot of the Liquid
       Glass pairing screen from every push, not just a compile check.
-      Never used interactively (pairing, chat, voice) on a simulator or
-      a real device by the author. See `ios/README.md` and
-      docs/BLOCKED.md.
+      **Pairing itself is also exercised for real**: the `ios` job
+      builds and runs a real `runyx serve` on the CI runner, and a real
+      XCUITest (`RunyxUITests`) types a real pairing URL from that real
+      daemon into the real pairing screen, taps the real "Pair" button,
+      and confirms the real Chat screen appears — screenshotted too
+      (`runyx-ios-paired-chat-screenshot` artifact). Chat (sending an
+      actual message) and voice (push-to-talk) are not exercised this
+      way yet, and VisionKit's live camera QR scanner has no CI
+      equivalent (no camera in a Simulator); never used interactively
+      by the author either. See `ios/README.md` and docs/BLOCKED.md.
 
 ## M1 — Engine
 

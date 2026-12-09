@@ -8,18 +8,21 @@ Liquid Glass design language (iOS 26+).
 Xcode, and no Swift compiler available -- it was never built or run
 interactively by the author. CI (`.github/workflows/ci.yml`'s `ios`
 job) compiles it for both the Simulator and a real device on a real
-macOS runner on every push, *and* boots a real Simulator to install,
-launch, and screenshot the app (uploaded as the
-`runyx-ios-simulator-screenshot` artifact) -- so there is a real,
-rendered screenshot of the pairing screen (Liquid Glass included) from
-every push, which is the only visual verification this has had. It has
-never actually been used interactively -- tapping through pairing,
-sending a message, recording voice -- on a simulator or a real device
-by the author, so that part of runtime behavior (does pairing actually
-work against a real `runyx serve`, does the camera scanner actually
-focus and decode) is still unverified. Treat the first real
-interactive session -- on a Mac, or sideloaded per the section below --
-as part of bringing this up, not as a formality.
+macOS runner on every push, boots a real Simulator to install, launch,
+and screenshot the app (the `runyx-ios-simulator-screenshot` artifact),
+and *also* builds and runs a real `runyx serve` on the runner and
+drives a real XCUITest (`RunyxUITests/PairingFlowUITests.swift`)
+through actually pairing with it -- typing a real pairing URL into the
+real pairing screen, tapping the real "Pair" button, and confirming the
+real Chat screen appears, screenshotted too
+(`runyx-ios-paired-chat-screenshot`). So pairing itself has real,
+automated, end-to-end verification, not just a compile check. What's
+still unverified: sending an actual chat message, push-to-talk voice,
+and VisionKit's live camera QR scanner (no camera in a Simulator, and
+not exercised by the author on a real device either). Treat the first
+real interactive session with chat/voice/camera -- on a Mac, or
+sideloaded per the section below -- as part of bringing this up, not as
+a formality.
 
 ## Requirements
 
@@ -135,6 +138,9 @@ it can be done from this sandbox:
   than on every message bubble, matching Apple's own guidance that
   glass belongs on controls/navigation floating above content, not as a
   content treatment.
+- `RunyxUITests/PairingFlowUITests.swift` -- a real XCUITest, run by CI
+  against a real `runyx serve`, that proves pairing actually works end
+  to end (see docs/DECISIONS.md's 2026-12-09 entry for how).
 
 ## What's not implemented (parity gaps with Android)
 

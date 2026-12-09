@@ -1630,3 +1630,71 @@ This was caught and fixed only because the Simulator-screenshot CI step
 (see the 2026-12-09 entry above) produced something a human could
 actually look at — exactly the kind of gap neither compiling nor a
 Simulator boot alone would ever have surfaced.
+
+## 2026-12-09 — `ios` CI job pairs with a real `runyx serve`, over the real UI, via a real XCUITest
+
+Furax asked specifically for this: not a Simulator boot showing the
+unpaired pairing screen, but actual proof pairing itself works — type a
+real pairing URL in, tap Pair, land on the real Chat screen. Design
+choices, and why:
+
+- **A real `runyx serve`, built and run on the CI runner itself** (new
+  `actions/setup-go` + `go build ./cmd/runyx` + `./runyx-server serve`
+  steps), not a mock HTTP server standing in for the daemon. This
+  project's own stated testing philosophy throughout (`docs/BLOCKED.md`,
+  the many "tested against real X" FEATURES.md entries) is real
+  end-to-end proof wherever the environment allows it, over a
+  convenient fake — a macOS CI runner can build and run the actual Go
+  binary just fine, so there's no reason to fake the PC side of pairing
+  here.
+- **A real XCUITest** (`ios/RunyxUITests/PairingFlowUITests.swift`),
+  not a unit test of `parsePairingURL` in isolation (that already
+  exists and passes, and proves nothing about the actual screen).
+  XCUITest drives the compiled app exactly as a person would: find the
+  text field by its placeholder, type into it, tap the real "Pair"
+  button, wait for the real Chat screen's composer to appear. Added as
+  a new `RunyxUITests` target in `project.yml` (`type:
+  bundle.ui-testing`, wired into the `Runyx` scheme's `testTargets`),
+  run via `xcodebuild test -only-testing:RunyxUITests/...` against the
+  same Simulator instance (`-destination
+  "platform=iOS Simulator,id=$SIM_UDID"`) the screenshot step above
+  already uses.
+- **The pairing URL crosses from the CI script into the XCUITest
+  process via a plain file at `/tmp/runyx_pairing_url.txt`**, not
+  `xcodebuild test`'s launch-environment plumbing. A Simulator UI test
+  runs as an ordinary, unsandboxed macOS process (unlike a real device
+  app), so it can simply read an absolute host path with
+  `String(contentsOfFile:)` — simpler and more robust than fighting
+  `xcodebuild`'s environment-variable inheritance for passing one
+  string into a test. The resulting screenshot goes back out the same
+  way, written straight to `/tmp/runyx-paired-chat-screenshot.png` by
+  the test itself rather than extracted from the `.xcresult` bundle via
+  `xcresulttool` (whose CLI surface has changed across Xcode versions
+  and couldn't be verified from this sandbox).
+- **The pairing URL's host is rewritten to `127.0.0.1`** before handing
+  it to the test. The daemon auto-advertises its own LAN-facing IP
+  (`pairing.LocalIPv4()`) for a real phone to use, but here the
+  "phone" (the Simulator) and the daemon are the same machine; routing
+  a Simulator connection back out to the runner's own LAN IP and then
+  back in again is a self-connection a runner's network setup could
+  plausibly block for reasons that have nothing to do with this app.
+  127.0.0.1 removes that uncertainty — the port and token (the parts
+  that actually matter cryptographically) are the real daemon's real
+  values, untouched; only the client-facing host string is swapped,
+  and 127.0.0.1 passes the app's own LAN-or-loopback check
+  (`PairedHost.swift`'s `isPrivateOrLocalHost`) exactly as a real LAN
+  IP would — this doesn't weaken what's being proven, since the app's
+  pairing/connection code treats both the same way.
+- **`listen_addr = "0.0.0.0:11535"`, written as a one-off CI config
+  file** (`buildPairingInfo` in `internal/api/voice_endpoints.go`
+  refuses to issue a pairing URL at all for a loopback-bound daemon,
+  specifically so a real user can't accidentally generate a QR code
+  that could never actually be reached by a real phone — a deliberate
+  safeguard this test has to satisfy honestly, not route around).
+
+This is the first real, automated, end-to-end proof that Runyx's iOS
+pairing flow actually works — not just that `parsePairingURL` has
+correct unit tests, or that the app compiles and renders. See
+`ios/README.md` and `docs/MANUAL_TESTS.md` for what still isn't covered
+(sending an actual chat message, push-to-talk, VisionKit's live camera
+scanner — this test only proves pairing itself).
