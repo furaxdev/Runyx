@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -64,6 +65,14 @@ func TestProjectAndMemoryOverHTTP(t *testing.T) {
 	}
 }
 
+// TestWebSearchOverHTTPRealNetwork hits the real network through this
+// handler. If DuckDuckGo responds with its bot-challenge page instead
+// of results, internal/websearch.Client.Search now returns
+// websearch.ErrBotChallenge, which this handler surfaces as a 502 with
+// that error message in the body (see handleWebSearch) -- that's
+// DuckDuckGo blocking this network's IP as automated traffic, not a
+// bug in this handler or in internal/websearch's parsing, so it's
+// skipped rather than failed.
 func TestWebSearchOverHTTPRealNetwork(t *testing.T) {
 	if testing.Short() {
 		t.Skip("network test")
@@ -78,6 +87,9 @@ func TestWebSearchOverHTTPRealNetwork(t *testing.T) {
 			if len(results) > 0 {
 				return
 			}
+		}
+		if strings.Contains(rec.Body.String(), "bot-challenge") {
+			t.Skipf("DuckDuckGo is serving its bot-challenge page from this network, not a code bug: %s", rec.Body.String())
 		}
 	}
 	t.Fatalf("websearch: status %d, body %s", rec.Code, rec.Body.String())

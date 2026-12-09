@@ -174,3 +174,38 @@ verification
 without ever needing Xcode. See `ios/README.md` for the honest
 status and docs/MANUAL_TESTS.md for what a human with a Mac needs to
 verify.
+
+## DuckDuckGo now challenges automated/datacenter IPs (item 20's real-network tests)
+
+`internal/websearch`'s real-network tests (`TestSearchRealDuckDuckGo`,
+`TestWebSearchOverHTTPRealNetwork`, `TestMCPServeRealSubprocess`'s
+web_search call) started failing — not because DuckDuckGo Lite's HTML
+markup changed (the regexes in `websearch.go` are unchanged and still
+correct), but because DuckDuckGo now answers requests from this
+sandbox's network (and, confirmed separately, from GitHub Actions
+runners too) with its anti-bot challenge page instead of real results:
+HTTP 202, body asking the visitor to pick squares containing a duck
+("Unfortunately, bots use DuckDuckGo too"). This is DuckDuckGo
+recognizing the request's IP as automated/datacenter traffic, which
+`internal/websearch.Client.Search` now detects explicitly
+(`ErrBotChallenge`, proven by a real, non-network unit test,
+`TestSearchDetectsBotChallenge`, against a fake server serving the same
+challenge markup) rather than silently returning zero results — before
+this fix, a challenged request looked identical to "DuckDuckGo had
+nothing for this query", which is actively misleading. The three
+real-network tests now skip (not fail) specifically on this condition,
+with the actual error message in the skip reason, while still failing
+for real on any other kind of breakage (a genuine markup change, a
+real HTTP error, etc.).
+
+**This is not something this project attempts to work around further**:
+no CAPTCHA-solving, no residential-proxy rotation, no user-agent
+spoofing beyond what was already there. §7's "web search is opt-in,
+self-labeled untrusted, no tracking params added" posture is about
+respecting the user and the sites being searched, and building evasion
+against a site's own anti-automation measure would cut directly against
+that. If DuckDuckGo's challenge becomes the normal case from CI/sandbox
+networks going forward, item 20 (web search) will just reliably skip
+its real-network coverage in those environments — the feature itself is
+unaffected for an end user running `runyx serve` from an ordinary
+residential/office network, which DuckDuckGo has no reason to challenge.

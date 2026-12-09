@@ -47,12 +47,21 @@ func TestMCPServeRealSubprocess(t *testing.T) {
 
 	// Exercise the real tool end to end, against the real network, with
 	// retries for this sandbox's known-flaky egress to DuckDuckGo (see
-	// internal/websearch's own tests for the same pattern).
+	// internal/websearch's own tests for the same pattern). If
+	// DuckDuckGo serves its bot-challenge page instead of results,
+	// internal/websearch.Client.Search returns ErrBotChallenge, which
+	// surfaces here as this tool call's error text containing
+	// "bot-challenge" -- that's DuckDuckGo blocking this network's IP
+	// as automated traffic, not a bug in this tool or in
+	// internal/websearch's parsing, so it's skipped rather than failed.
 	var result string
 	for attempt := 0; attempt < 4; attempt++ {
 		result, err = client.CallTool(ctx, "web_search", map[string]any{"query": "golang programming", "max_results": 2.0})
 		if err == nil && strings.TrimSpace(result) != "" {
 			break
+		}
+		if err != nil && strings.Contains(err.Error(), "bot-challenge") {
+			t.Skipf("DuckDuckGo is serving its bot-challenge page from this network, not a code bug: %v", err)
 		}
 		time.Sleep(2 * time.Second)
 	}

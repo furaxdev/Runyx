@@ -2,6 +2,9 @@ package websearch
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +13,12 @@ import (
 // TestSearchRealDuckDuckGo hits the real network. It's a genuine
 // end-to-end test per this project's "real tests, no fake servers for
 // the thing being verified" rule, but it's inherently flaky if DNS/the
-// network/DDG's markup changes, so it's skippable via -short.
+// network/DDG's markup changes, so it's skippable via -short. It's
+// also skipped (not failed) if DuckDuckGo serves its bot-challenge
+// page instead of results -- see TestSearchDetectsBotChallenge and
+// ErrBotChallenge's doc comment: that's DuckDuckGo blocking this
+// network's IP as automated traffic, not a bug this package could fix
+// by changing its parsing.
 func TestSearchRealDuckDuckGo(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping network test in -short mode")
@@ -28,7 +36,13 @@ func TestSearchRealDuckDuckGo(t *testing.T) {
 		if err == nil && len(results) > 0 {
 			break
 		}
+		if errors.Is(err, ErrBotChallenge) {
+			break
+		}
 		time.Sleep(2 * time.Second)
+	}
+	if errors.Is(err, ErrBotChallenge) {
+		t.Skipf("DuckDuckGo is serving its bot-challenge page from this network, not a code bug: %v", err)
 	}
 	if err != nil {
 		t.Fatalf("Search: %v", err)
@@ -47,6 +61,30 @@ func TestSearchRealDuckDuckGo(t *testing.T) {
 	block := AsContextBlock(results)
 	if !strings.Contains(block, "untrusted external content") {
 		t.Error("context block must self-label as untrusted per §7")
+	}
+}
+
+// TestSearchDetectsBotChallenge proves the detection itself with a
+// fake server serving a shortened real excerpt of DuckDuckGo's actual
+// bot-challenge page (observed live: HTTP 202, body asking the visitor
+// to pick squares containing a duck) -- unlike TestSearchRealDuckDuckGo
+// above, this doesn't depend on the real network or on whether
+// DuckDuckGo happens to be challenging this run.
+func TestSearchDetectsBotChallenge(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`<!DOCTYPE html><html><body>
+			<h1>Unfortunately, bots use DuckDuckGo too</h1>
+			<p>Please complete the following challenge to confirm this search
+			was made by a human.</p>
+		</body></html>`))
+	}))
+	defer srv.Close()
+
+	c := &Client{BaseURL: srv.URL + "/"}
+	_, err := c.Search(context.Background(), "golang programming", 5)
+	if !errors.Is(err, ErrBotChallenge) {
+		t.Fatalf("Search() error = %v, want ErrBotChallenge", err)
 	}
 }
 

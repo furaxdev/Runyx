@@ -6,6 +6,7 @@ package websearch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -14,6 +15,17 @@ import (
 	"strings"
 	"time"
 )
+
+// ErrBotChallenge is returned when DuckDuckGo serves its anti-bot
+// challenge page (e.g. "Unfortunately, bots use DuckDuckGo too",
+// asking the visitor to pick squares with a duck in them) instead of
+// real results. This means DuckDuckGo is treating this request's IP as
+// automated/datacenter traffic -- common from CI runners and sandboxes
+// like this one -- not a bug in this package's HTML parsing, and not
+// something this client attempts to solve or evade. Callers (and
+// tests) should treat it as "search temporarily unavailable from this
+// network", not as "zero results found".
+var ErrBotChallenge = errors.New("DuckDuckGo returned its bot-challenge page instead of search results (this request's IP looks automated to DuckDuckGo); try again later or from a different network")
 
 // Result is one web search hit.
 type Result struct {
@@ -86,6 +98,9 @@ func (c *Client) Search(ctx context.Context, query string, maxResults int) ([]Re
 	}
 
 	html := string(buf)
+	if strings.Contains(html, "bots use DuckDuckGo") {
+		return nil, ErrBotChallenge
+	}
 	linkMatches := linkRe.FindAllStringSubmatchIndex(html, -1)
 	snippetMatches := snippetRe.FindAllStringSubmatchIndex(html, -1)
 

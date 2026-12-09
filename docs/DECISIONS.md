@@ -1556,3 +1556,40 @@ bookkeeping or `PlistBuddy` here, surfaces it). Fixed by adding the six
 standard keys a default Xcode app-target Info.plist always carries.
 Exactly the kind of gap the Simulator-screenshot step was added to
 catch — this is its first real catch, on its first run.
+
+## 2026-12-09 — `internal/websearch` detects DuckDuckGo's bot-challenge page explicitly, instead of reporting "0 results"
+
+`build-test-lint`'s real-network web-search tests started failing
+around the same time as the iOS work above (unrelated to it — see the
+PR comment on this diagnosis). Root-caused: DuckDuckGo now answers
+requests from this sandbox's network, and from GitHub Actions runners,
+with its anti-bot challenge page (HTTP 202, "pick the squares with a
+duck") instead of real results — not a markup change in
+`lite.duckduckgo.com/lite/`'s actual result pages, which `websearch.go`
+still parses correctly (proven by a new fake-server unit test,
+`TestSearchDetectsBotChallenge`, which is unaffected by whether the
+real DuckDuckGo happens to be challenging this run or not).
+
+- **`Client.Search` now returns a sentinel `ErrBotChallenge`** when the
+  response body contains DuckDuckGo's challenge text, instead of
+  falling through to "zero `<a class='result-link'>` matches found,
+  return an empty slice" — which is what happened before, and is
+  actively misleading: an empty result set looks identical to "no web
+  results exist for this query", when the true state is "this network
+  isn't allowed to ask". A caller (the web_search MCP tool, the
+  `/api/runyx/websearch` HTTP handler) can now tell the two apart and
+  say so, rather than silently acting like the search came up empty.
+- **The three real-network tests skip (`t.Skip`, not `t.Fatal`)
+  specifically on this condition**, with the actual error text in the
+  skip reason — matching this project's existing "distinguish a real
+  bug from an environment limitation, state the limitation plainly"
+  discipline (see docs/BLOCKED.md's many existing entries). They still
+  fail for real on any other kind of breakage.
+- **No attempt to defeat or route around the challenge** (no
+  CAPTCHA-solving, no proxy rotation, no identity spoofing beyond the
+  existing descriptive User-Agent). See docs/BLOCKED.md for why: this
+  is DuckDuckGo's own anti-automation measure, and §7's web-search
+  posture is about respecting the sites being searched, not evading
+  their defenses. An ordinary end user's `runyx serve` on a normal
+  residential/office network has no reason to be challenged this way;
+  only CI/sandbox-shaped networks are affected.
