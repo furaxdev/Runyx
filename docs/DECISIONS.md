@@ -1713,3 +1713,24 @@ for unless set explicitly. `RunyxUITests`' definition had neither that
 setting nor a `dependencies: [{target: Runyx}]` entry, so XcodeGen
 built it as a UI test bundle with no app to launch at all. Fixed by
 adding both: `TEST_TARGET_NAME: Runyx` and the `Runyx` dependency.
+
+## 2026-12-09 — Real CI failure: `CODE_SIGNING_ALLOWED=NO` broke the UI test's app launch
+
+With the `TEST_TARGET_NAME` fix above in place, the second real run got
+further (XCUIApplication now knew which app to launch) but failed
+differently: `Failed to launch ... Timed out while launching
+application via Xcode`. Root cause: `xcodebuild test` had
+`CODE_SIGNING_ALLOWED=NO` carried over from the plain compile-check
+build step earlier in this same job. A bare `build` doesn't need a real
+signature for the Simulator (that's exactly why it was added there, to
+avoid needing any Apple Developer certificate just to prove the code
+compiles) — but an actual `test` run needs XCTest to attach to and
+launch the app under test, which relies on Xcode's normal automatic
+"sign to run locally" ad-hoc signing (still free, still no Apple ID
+required for a Simulator target) completing that handshake. Disabling
+signing entirely broke that attach/launch step specifically. Fixed by
+simply not passing `CODE_SIGNING_ALLOWED=NO` to this one `xcodebuild
+test` invocation, while keeping it on the two build-only steps (the
+plain Simulator compile check, and the real-device `.ipa` build) that
+have no certificate to sign with at all and don't need to launch
+anything.

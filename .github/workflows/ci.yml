@@ -512,12 +512,21 @@ jobs:
         # automated, end-to-end proof that pairing actually works, not
         # just that `parsePairingURL` unit-tests pass or that the app
         # compiles.
+        # Unlike the two build-only steps elsewhere in this job,
+        # CODE_SIGNING_ALLOWED=NO is deliberately NOT passed here: a
+        # real device build has no certificate to sign with at all, but
+        # a Simulator *test* run still needs Xcode's normal automatic
+        # ad-hoc "sign to run locally" signing (free, no Apple ID
+        # required for Simulator) so XCTest can actually attach to and
+        # launch the app under test -- disabling signing entirely
+        # caused the first real run of this test to fail with "Timed
+        # out while launching application via Xcode" (see
+        # docs/DECISIONS.md).
         working-directory: ios
         run: |
           xcodebuild test -project Runyx.xcodeproj -scheme Runyx \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
-            -only-testing:RunyxUITests/PairingFlowUITests/testPairWithRealRunyxServe \
-            CODE_SIGNING_ALLOWED=NO
+            -only-testing:RunyxUITests/PairingFlowUITests/testPairWithRealRunyxServe
       - name: Upload the paired-chat screenshot
         uses: actions/upload-artifact@v4
         with:
