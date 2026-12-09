@@ -1734,3 +1734,17 @@ test` invocation, while keeping it on the two build-only steps (the
 plain Simulator compile check, and the real-device `.ipa` build) that
 have no certificate to sign with at all and don't need to launch
 anything.
+
+## 2026-12-09 — Real CI failure: `RunyxUITests` needs `GENERATE_INFOPLIST_FILE`
+
+With code signing re-enabled for the `xcodebuild test` run (the fix
+above), the third real run failed at the signing step itself: "Cannot
+code sign because the target does not have an Info.plist file and one
+is not being generated automatically." Unlike the `Runyx` app target,
+which has a hand-written static `Info.plist` (needed for
+`NSAppTransportSecurity`'s nested dict, see the 2026-12-06 entry
+above), `RunyxUITests` never got either an `INFOPLIST_FILE` or
+`GENERATE_INFOPLIST_FILE` setting — it has nothing custom to declare,
+so `GENERATE_INFOPLIST_FILE: YES` (Xcode's own recommended default for
+a plain test bundle) is the right fix, not writing a second static
+plist for a target that needs none of its contents.

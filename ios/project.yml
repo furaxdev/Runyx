@@ -46,5 +46,14 @@ targets:
         # application path specified via test configuration", the
         # exact failure this caused on the first real CI run).
         TEST_TARGET_NAME: Runyx
+        # Unlike the app target, which needs NSAppTransportSecurity's
+        # nested dict (hence its own static Info.plist, see the
+        # 2026-12-06 entry in docs/DECISIONS.md), a UI test bundle has
+        # nothing custom to declare -- generating one is the normal,
+        # recommended default, and is also what code signing requires
+        # to exist at all (its absence is what made the previous real
+        # CI run fail with "Cannot code sign because the target does
+        # not have an Info.plist file").
+        GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: Runyx
