@@ -1698,3 +1698,18 @@ correct unit tests, or that the app compiles and renders. See
 `ios/README.md` and `docs/MANUAL_TESTS.md` for what still isn't covered
 (sending an actual chat message, push-to-talk, VisionKit's live camera
 scanner — this test only proves pairing itself).
+
+## 2026-12-09 — Real CI failure: the UI test had no "Target Application" wired up
+
+The first real run of `RunyxUITests` (above) got everywhere up through
+fetching a real pairing URL from the real daemon, then failed
+immediately: `XCUIApplication.launch()` errored with "No target
+application path specified via test configuration". Root cause: a UI
+test target only knows which app to drive via its `TEST_TARGET_NAME`
+build setting — normally set invisibly by Xcode's own UI when a
+developer picks a "Target Application" from a dropdown in the test
+target's settings, which `project.yml` has no equivalent affordance
+for unless set explicitly. `RunyxUITests`' definition had neither that
+setting nor a `dependencies: [{target: Runyx}]` entry, so XcodeGen
+built it as a UI test bundle with no app to launch at all. Fixed by
+adding both: `TEST_TARGET_NAME: Runyx` and the `Runyx` dependency.

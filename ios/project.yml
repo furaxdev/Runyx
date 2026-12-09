@@ -40,3 +40,11 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.furax.runyx.RunyxUITests
+        # The build setting Xcode's own UI sets when you pick a
+        # "Target Application" for a UI test target -- without it,
+        # XCUIApplication() has nothing to launch ("No target
+        # application path specified via test configuration", the
+        # exact failure this caused on the first real CI run).
+        TEST_TARGET_NAME: Runyx
+    dependencies:
+      - target: Runyx
