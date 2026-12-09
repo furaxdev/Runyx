@@ -1531,3 +1531,28 @@ builds":
   substitute for someone actually using the app (tapping through
   pairing, sending a message, recording voice) on a real device, which
   stays a manual step (see ios/README.md and docs/MANUAL_TESTS.md).
+
+## 2026-12-09 — Real CI failure: `ios/Runyx/Info.plist` was missing `CFBundleIdentifier`
+
+The Simulator-screenshot job above (first push) failed for real: boot
+succeeded, but `PlistBuddy -c "Print :CFBundleIdentifier"` against the
+built `Runyx.app`'s `Info.plist` reported "Does Not Exist", which
+aborted the script (`bash -e`) before `simctl launch`/screenshot ever
+ran. This was a real, pre-existing gap in `ios/Runyx/Info.plist`: it
+never defined `CFBundleIdentifier` (nor `CFBundleExecutable`,
+`CFBundlePackageType`, `CFBundleInfoDictionaryVersion`,
+`CFBundleName`, `CFBundleDevelopmentRegion`) at all — only
+`CFBundleDisplayName`/`CFBundleShortVersionString`/`CFBundleVersion`.
+A hand-written, non-generated Info.plist (chosen over XcodeGen's
+`GENERATE_INFOPLIST_FILE` for the `NSAppTransportSecurity` nested-dict
+reason in the 2026-12-06 entry above) needs `CFBundleIdentifier` =
+`$(PRODUCT_BUNDLE_IDENTIFIER)` explicitly in its source — Xcode does
+*not* synthesize it from the `PRODUCT_BUNDLE_IDENTIFIER` build setting
+the way it does for a `GENERATE_INFOPLIST_FILE` project, which is why
+plain `xcodebuild ... build` never caught this (a missing
+`CFBundleIdentifier` doesn't fail a compile/link, only something that
+actually reads the built bundle's identity, like `simctl install`'s
+bookkeeping or `PlistBuddy` here, surfaces it). Fixed by adding the six
+standard keys a default Xcode app-target Info.plist always carries.
+Exactly the kind of gap the Simulator-screenshot step was added to
+catch — this is its first real catch, on its first run.
