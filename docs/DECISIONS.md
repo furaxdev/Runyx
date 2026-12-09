@@ -1490,3 +1490,44 @@ See `ios/README.md`'s "Installing on a real iPhone without a Mac"
 section for the actual steps, and docs/BLOCKED.md for what sideloading
 still doesn't verify (nothing here replaces an App Store Connect/
 TestFlight-signed build for actual distribution to other testers).
+
+## 2026-12-09 — `ios` CI job also boots a Simulator and screenshots the app
+
+Compiling (even for a real device) only proves the Swift type-checks —
+it says nothing about whether `.glassEffect()`/`GlassEffectContainer`/
+`.buttonStyle(.glass/.glassProminent)` actually render as translucent
+glass, or whether the pairing screen's layout holds together on a real
+screen size. GitHub's `macos-26` runners can run the iOS Simulator
+directly, so the `ios` job now does, rather than stopping at "it
+builds":
+
+- **Installs and launches the actual Simulator build from the existing
+  compile step**, via `xcrun simctl install`/`launch` on a real booted
+  Simulator — not a mock, not a snapshot test, the genuine app process
+  running under the genuine iOS 26 Simulator runtime (same Xcode 26.x
+  this job already pins for the SDK, see the entry above), then
+  `xcrun simctl io screenshot` captures exactly what a person would see
+  opening the app. Uploaded as a workflow artifact
+  (`runyx-ios-simulator-screenshot`) so a maintainer can look at it
+  without needing a Mac or the Simulator themselves.
+- **Picks the runtime/device dynamically (`jq` over `simctl list
+  runtimes/devices/devicetypes -j`), not a hardcoded device name.**
+  Exactly the same reasoning as pinning Xcode 26.x explicitly rather
+  than trusting a default (see the entry above): which Simulator
+  devices/runtimes ship pre-created varies by runner image and changes
+  over time, so the job picks whatever the newest available iOS
+  runtime actually is and falls back to creating a device
+  (`simctl create`) if none exists yet, instead of failing on a device
+  name that happened to exist when this was written but might not
+  later.
+- **Screenshots the pairing screen specifically (no paired PC exists in
+  CI, so a fresh install always lands there)**, which is deliberately
+  where most of this app's Liquid Glass usage lives (the QR/paste
+  buttons, the text field, the error banner) — the one screen most
+  worth a human's eyes on, of the two this app currently has.
+- **Still just one screenshot of one screen, not a visual regression
+  suite.** This catches "does it even render, crash-free, with visible
+  glass" — a real step up from "does it compile" — but it's not a
+  substitute for someone actually using the app (tapping through
+  pairing, sending a message, recording voice) on a real device, which
+  stays a manual step (see ios/README.md and docs/MANUAL_TESTS.md).

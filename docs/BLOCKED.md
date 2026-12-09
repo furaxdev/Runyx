@@ -154,19 +154,23 @@ detection, interruption while speaking). Not available in this sandbox.
 
 `ios/` (B8 in FEATURES.md) was written entirely in this Linux sandbox,
 which has no Mac, no Xcode, and no Swift toolchain of any kind. It was
-never compiled, run on a simulator, or run on a real device here. The
-only verification available is `.github/workflows/ci.yml`'s `ios` job,
-which runs XcodeGen + `xcodebuild` for both the Simulator and a real
-device (unsigned, `CODE_SIGNING_ALLOWED=NO`) on a real `macos-26`
-GitHub Actions runner — real compiler verification, but only of "does
-it type-check against the SDK", not runtime behavior (does pairing
-actually reach a real `runyx serve`, does VisionKit's scanner actually
-focus and decode a real QR code, does Liquid Glass actually render and
-look right). The real-device build is uploaded as a workflow artifact
-(an unsigned `.ipa`) specifically so a maintainer with no Mac at all
-can still sideload it onto a real iPhone via Sideloadly (their own
-Apple ID does the signing, not CI — see ios/README.md's "Installing on
-a real iPhone without a Mac") and get real hardware verification
+never compiled or run interactively here. The only verification
+available is `.github/workflows/ci.yml`'s `ios` job, which runs
+XcodeGen + `xcodebuild` for both the Simulator and a real device
+(unsigned, `CODE_SIGNING_ALLOWED=NO`) on a real `macos-26` GitHub
+Actions runner, then *also* boots a real Simulator, installs and
+launches the Simulator build on it, and screenshots the result
+(`runyx-ios-simulator-screenshot` artifact) — real compiler
+verification plus a real rendered screenshot of the pairing screen
+(Liquid Glass included), but still not interactive runtime behavior
+(does pairing actually reach a real `runyx serve`, does VisionKit's
+scanner actually focus and decode a real QR code, does voice recording
+actually work). The real-device build is uploaded as a workflow
+artifact (an unsigned `.ipa`) specifically so a maintainer with no Mac
+at all can still sideload it onto a real iPhone via Sideloadly/AltStore
+PAL (their own Apple ID does the signing, not CI — see ios/README.md's
+"Installing on a real iPhone without a Mac") and get real hardware
+verification
 without ever needing Xcode. See `ios/README.md` for the honest
 status and docs/MANUAL_TESTS.md for what a human with a Mac needs to
 verify.

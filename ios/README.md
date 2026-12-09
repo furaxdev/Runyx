@@ -5,17 +5,21 @@ A SwiftUI companion app for Runyx, mirroring `android/`'s feature set
 Liquid Glass design language (iOS 26+).
 
 **Honest status**: this was written in a Linux sandbox with no Mac, no
-Xcode, and no Swift compiler available -- it was never built or run by
-the author. CI (`.github/workflows/ci.yml`'s `ios` job) compiles it for
-both the Simulator and a real device on a real macOS runner on every
-push, which is the only real verification it has had. If that job is
-green, the code at least type-checks against a real Xcode/iOS SDK; it
-has never actually been run on a simulator or a real device by the
-author, so runtime behavior (does pairing actually work against a real
-`runyx serve`, does the camera scanner actually focus and decode, does
-the Liquid Glass styling actually look right) is unverified. Treat the
-first real run -- on a Mac, or sideloaded per the section below -- as
-part of bringing this up, not as a formality.
+Xcode, and no Swift compiler available -- it was never built or run
+interactively by the author. CI (`.github/workflows/ci.yml`'s `ios`
+job) compiles it for both the Simulator and a real device on a real
+macOS runner on every push, *and* boots a real Simulator to install,
+launch, and screenshot the app (uploaded as the
+`runyx-ios-simulator-screenshot` artifact) -- so there is a real,
+rendered screenshot of the pairing screen (Liquid Glass included) from
+every push, which is the only visual verification this has had. It has
+never actually been used interactively -- tapping through pairing,
+sending a message, recording voice -- on a simulator or a real device
+by the author, so that part of runtime behavior (does pairing actually
+work against a real `runyx serve`, does the camera scanner actually
+focus and decode) is still unverified. Treat the first real
+interactive session -- on a Mac, or sideloaded per the section below --
+as part of bringing this up, not as a formality.
 
 ## Requirements
 

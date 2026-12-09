@@ -387,8 +387,58 @@ jobs:
         run: |
           xcodebuild -project Runyx.xcodeproj -scheme Runyx \
             -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-sim \
             CODE_SIGNING_ALLOWED=NO \
             build
+      - name: Boot a Simulator and screenshot the app (visual check for Liquid Glass)
+        # Nobody here has ever actually seen this UI rendered -- compiling
+        # proves the Swift/SwiftUI type-checks, not that .glassEffect()/
+        # .buttonStyle(.glass/.glassProminent) actually look like glass, or
+        # that the layout doesn't overlap/clip on a real screen size. This
+        # installs the Simulator build from the step above onto a real
+        # booted Simulator (same Xcode 26.x selected earlier, so the iOS 26
+        # Liquid Glass APIs render for real, not stubbed out) and launches
+        # it for real, then screenshots the pairing screen it opens to by
+        # default (no paired PC in CI, so this is always the first screen
+        # a fresh install shows -- exactly where most of the Liquid Glass
+        # usage is: the QR/paste buttons, the text field, the error
+        # banner).
+        working-directory: ios
+        run: |
+          runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.name|startswith("iOS")) | select(.isAvailable)] | sort_by(.version) | last | .identifier')
+          echo "Using runtime: $runtime"
+
+          udid=$(xcrun simctl list devices -j | jq -r --arg rt "$runtime" '(.devices[$rt] // []) | map(select(.isAvailable)) | (.[0].udid // empty)')
+
+          if [ -z "$udid" ]; then
+            echo "No pre-created Simulator for $runtime, creating one"
+            devicetype=$(xcrun simctl list devicetypes -j | jq -r '([.devicetypes[] | select(.name=="iPhone 17")][0].identifier) // ([.devicetypes[] | select(.name|startswith("iPhone"))][-1].identifier)')
+            udid=$(xcrun simctl create RunyxCI "$devicetype" "$runtime")
+          fi
+          echo "Using Simulator: $udid"
+
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
+          app_path=$(find build-sim/Build/Products -maxdepth 2 -name "Runyx.app" | head -1)
+          if [ -z "$app_path" ]; then
+            echo "Runyx.app not found under build-sim/Build/Products:" >&2
+            find build-sim/Build/Products >&2
+            exit 1
+          fi
+          bundle_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app_path/Info.plist")
+
+          xcrun simctl install "$udid" "$app_path"
+          xcrun simctl launch "$udid" "$bundle_id"
+          sleep 8
+          xcrun simctl io "$udid" screenshot runyx-simulator-pairing-screen.png
+          xcrun simctl shutdown "$udid" || true
+      - name: Upload the Simulator screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: runyx-ios-simulator-screenshot
+          path: ios/runyx-simulator-pairing-screen.png
+          retention-days: 14
       - name: Build an unsigned .ipa for real-device sideloading
         # A second build, this time for a real device (-sdk iphoneos, not
         # the Simulator above) with code signing turned off entirely. No
