@@ -1593,3 +1593,40 @@ real DuckDuckGo happens to be challenging this run or not).
   their defenses. An ordinary end user's `runyx serve` on a normal
   residential/office network has no reason to be challenged this way;
   only CI/sandbox-shaped networks are affected.
+
+## 2026-12-09 — iOS pairing screen uses the real mascot artwork, not a placeholder "R" badge
+
+The first CI screenshot of the pairing screen (the previous
+Simulator-screenshot entry above) showed a plain circle with the letter
+"R" where a logo would go — a placeholder written directly in
+`PairingView.swift`, not the project's actual mascot (the pixel-art
+character already used for the Android launcher icon and the
+Windows/macOS installer icons). Furax flagged this from the screenshot
+directly. Fixed:
+
+- **Added `Assets.xcassets/Mascot.imageset`**, rendered from
+  `assets/mascot/svg/runyx-mascot-idle-dark.svg` (the static SVG, not
+  the CSS-animated blinking variant at `mascot/idle-dark.svg` at the
+  repo root — `rsvg-convert` doesn't execute CSS `@keyframes`
+  animations, so rendering that one produced a blank image: both of
+  its frame groups have `opacity:0` as their base, non-animated style,
+  relying entirely on an animation engine this static rasterizer
+  doesn't have). Rendered transparent (not flattened onto navy like
+  the App Icon needed to be, since Apple requires an opaque App Store
+  icon specifically — this is composited over a navy circle drawn in
+  SwiftUI instead) at 1x/2x/3x (128/256/384px).
+- **A fixed navy circle behind it (`RunyxColor.mascotBackdrop`), not
+  the light/dark-adaptive `RunyxColor.accent`.** The mascot's own
+  pixel-art palette is drawn for a dark backdrop specifically (same
+  reasoning as the App Icon's navy background) — pinning this one
+  circle to navy regardless of the app's color scheme keeps the badge
+  legible and on-brand in both light and dark mode, same as how an app
+  icon itself doesn't reflow for dark mode either.
+- **`.interpolation(.none)` on the `Image`**, so SwiftUI doesn't smooth
+  the pixel art's hard edges when scaling it (matching the SVG's own
+  `shape-rendering="crispEdges"` intent).
+
+This was caught and fixed only because the Simulator-screenshot CI step
+(see the 2026-12-09 entry above) produced something a human could
+actually look at — exactly the kind of gap neither compiling nor a
+Simulator boot alone would ever have surfaced.

@@ -16,6 +16,14 @@ enum RunyxColor {
     static let textMuted = Color(light: 0x6B6258, dark: 0xA89D8E)
     static let border = Color(light: 0xE4DCD0, dark: 0x3A352E)
     static let error = Color(light: 0xB3492F, dark: 0xE08066)
+
+    /// Fixed navy backdrop for the mascot badge (not light/dark
+    /// adaptive): the mascot artwork itself (Assets.xcassets/Mascot,
+    /// same pixel-art used for the Android launcher icon and the
+    /// Windows/macOS installers) is drawn for a dark background
+    /// regardless of the app's own color scheme, same as how a real
+    /// app icon doesn't adapt to dark mode either.
+    static let mascotBackdrop = Color(light: 0x1B2233, dark: 0x1B2233)
 }
 
 private extension Color {

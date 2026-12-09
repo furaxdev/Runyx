@@ -15,11 +15,13 @@ struct PairingView: View {
 
                 ZStack {
                     Circle()
-                        .fill(RunyxColor.accent)
+                        .fill(RunyxColor.mascotBackdrop)
                         .frame(width: 72, height: 72)
-                    Text("R")
-                        .font(.system(.title, design: .serif, weight: .bold))
-                        .foregroundStyle(RunyxColor.accentContrast)
+                    Image("Mascot")
+                        .resizable()
+                        .interpolation(.none)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 44, height: 44)
                 }
 
                 VStack(spacing: 6) {
