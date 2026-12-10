@@ -74,9 +74,11 @@ func (s *Server) handleOpenAIProxy(upstreamPath string) http.HandlerFunc {
 		}
 		defer resp.Body.Close()
 
-		for k, vv := range resp.Header {
-			for _, v := range vv {
-				w.Header().Add(k, v)
+		// Only forward what the client needs to parse the (possibly
+		// streamed) body; upstream headers are otherwise untrusted.
+		for _, k := range []string{"Content-Type", "Cache-Control"} {
+			if v := resp.Header.Get(k); v != "" {
+				w.Header().Set(k, v)
 			}
 		}
 		w.WriteHeader(resp.StatusCode)

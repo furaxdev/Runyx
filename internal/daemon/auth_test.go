@@ -198,3 +198,32 @@ func TestValidUsesConstantTimeCompare(t *testing.T) {
 		t.Error("an unrelated string must not validate")
 	}
 }
+
+func TestMiddlewareSecFetchSite(t *testing.T) {
+	ts, _ := NewTokenStore(t.TempDir())
+	ts.LocalBypass = true
+	for site, wantBypass := range map[string]bool{
+		"":            true,
+		"same-origin": true,
+		"none":        true,
+		"cross-site":  false,
+		"same-site":   false,
+	} {
+		called := false
+		h := ts.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+		req := httptest.NewRequest("GET", "/api/tags", nil)
+		req.RemoteAddr = "127.0.0.1:54321"
+		req.Host = "127.0.0.1:11535"
+		if site != "" {
+			req.Header.Set("Sec-Fetch-Site", site)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if called != wantBypass {
+			t.Errorf("Sec-Fetch-Site=%q: bypass=%v, want %v", site, called, wantBypass)
+		}
+		if !wantBypass && rec.Code != http.StatusUnauthorized {
+			t.Errorf("Sec-Fetch-Site=%q: status = %d, want 401", site, rec.Code)
+		}
+	}
+}

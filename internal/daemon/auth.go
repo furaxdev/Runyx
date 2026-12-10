@@ -198,6 +198,11 @@ func isGenuineLocalRequest(r *http.Request) bool {
 			return false
 		}
 	}
+	// Browsers omit Origin on some cross-site requests (simple GETs,
+	// navigations); Sec-Fetch-Site still reports them.
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+		return false
+	}
 	return true
 }
 

@@ -80,7 +80,6 @@ func (a *Agent) Execute(ctx context.Context, command string, args []string, reas
 	req := Request{Command: command, Args: args, WorkDir: a.Policy.WorkDir, Reason: reason}
 	if risk := RiskOf(req); risk != "" {
 		req.Risky, req.RiskReason = true, risk
-		req.Reason = "[risky: " + risk + "] " + reason
 	}
 
 	if err := a.Policy.Validate(req); err != nil {

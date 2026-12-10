@@ -98,11 +98,55 @@ func (d *Daemon) NewHTTPServer() *http.Server {
 
 	registerStaticUI(mux)
 
+	// No WriteTimeout: chat responses stream for as long as generation runs.
 	return &http.Server{
 		Addr:              d.Config.ListenAddr,
-		Handler:           d.Auth.Middleware(mux),
+		Handler:           securityHeaders(limitRequestBody(d.Auth.Middleware(mux))),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       5 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
 	}
+}
+
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; " +
+	"frame-ancestors 'none'; form-action 'self'"
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
+const (
+	maxRequestBody = 2 << 20
+	maxUploadBody  = 256 << 20
+)
+
+var uploadRoutes = map[string]bool{
+	"/api/runyx/attachments":      true,
+	"/api/runyx/voice/transcribe": true,
+}
+
+func limitRequestBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := int64(maxRequestBody)
+		if uploadRoutes[r.URL.Path] {
+			limit = maxUploadBody
+		}
+		if r.ContentLength > limit {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Serve starts the HTTP server and the idle-eviction loop, blocking until
