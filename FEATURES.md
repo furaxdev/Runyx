@@ -338,9 +338,27 @@ verify on real hardware.
       detected via fsnotify, and a real HMAC-SHA256 signature verified
       over a real HTTP request. Not wired into the daemon's default
       config (no scheduled tasks or watched folders ship by default —
-      opt-in only, matching §7); an API/CLI to add tasks through
-      `runyx serve` itself (vs. constructing `automation.Scheduler`
-      directly) is a near-term follow-up.
+      opt-in only, matching §7). **"Routines"** closes the API/CLI gap
+      noted above: `internal/routines.Store` (SQLite, own
+      `routines.db`, same `0o600`-tightening pattern as
+      `internal/history`) persists a saved prompt + cron expression +
+      model across restarts, and `internal/api.RoutinesExtras` exposes
+      full CRUD plus run-now and run-history over
+      `/api/runyx/routines*` (unit + HTTP-handler tested, 14 tests —
+      create/list/toggle/delete, a rejected invalid-cron create rolling
+      back its row, and run-now recording a real failed `Run` when no
+      backend is available in this sandbox, consistent with
+      docs/BLOCKED.md). A Routine is deliberately narrower than the
+      shell agent (item 21) or Runyx Code's tool loop: it only ever
+      does one thing, a single chat completion against a named model
+      (reusing `bench.Run` + `Server.ensureInstance` as-is) — no tools,
+      no shell, no file access, no more dangerous than a scheduled chat
+      message to yourself. `NewHTTPServer` restores every
+      enabled routine's schedule on daemon startup, since
+      `automation.Scheduler` itself stays in-memory-only. No real model
+      execution was verified end to end here (same llama.cpp-binary
+      limitation as item 12/31); the error path (no backend available)
+      is what's actually exercised.
 - [x] 30. Distribution — portable mode (`RUNYX_PORTABLE=1`, unit
       tested) and signed self-updates (`runyx update` checks GitHub for
       real — tested against the real, currently-release-less

@@ -2025,3 +2025,25 @@ message exactly as `web/src/lib/Chat.svelte`'s `sendMessage` does
 (`\n\n[Attachment: name]\ntext`), so both clients produce the model the
 identical input shape. No new backend work was needed: the endpoint
 already existed and already does real image analysis, not a stub.
+
+## 2026-12-10 — "Routines" backend: a real HTTP API, not a stub
+
+Scope choice confirmed directly: build the real API, not a
+"coming soon" placeholder. A Routine is a saved prompt + cron
+expression + model, persisted in its own SQLite file
+(`internal/routines`, same shape/conventions as `internal/history`:
+UUID ids, `0o600` tightening, own migration), executed via the exact
+same call a normal chat message makes (`bench.Run` against
+`Server.ensureInstance`'s resolved instance) — never the shell agent
+(item 21) and never a tool-using loop. That's a deliberate ceiling:
+running a Routine is no more dangerous than scheduling a chat message
+to yourself, matching §7.
+
+`internal/automation.Scheduler` is in-memory only and already existed
+with no HTTP surface; `internal/api.RoutinesExtras` is the new HTTP
+layer (list/create/toggle/delete/run-now/list-runs under
+`/api/runyx/routines*`), and `daemon.NewHTTPServer` now reloads every
+persisted, enabled routine into the Scheduler on every startup, since
+nothing else does. A routine whose cron expression is rejected at
+create time rolls back its just-inserted row rather than leaving an
+unscheduled routine the user can never actually trigger.

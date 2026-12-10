@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -65,6 +66,24 @@ func (d *Daemon) NewHTTPServer() *http.Server {
 
 	m6 := &api.M6Extras{Plugins: d.Plugins, Scheduler: d.Scheduler, Server: apiServer}
 	m6.RegisterM6(mux)
+
+	routinesExtras := &api.RoutinesExtras{Store: d.Routines, Scheduler: d.Scheduler, Server: apiServer}
+	routinesExtras.RegisterRoutines(mux)
+	// Scheduler is in-memory only and starts empty on every restart;
+	// restore every routine the user left enabled. A routine whose cron
+	// expression somehow no longer parses (hand-edited DB, a future
+	// robfig/cron change) is logged and skipped rather than panicking
+	// the whole daemon over one bad row.
+	if persisted, err := d.Routines.List(); err == nil {
+		for _, rt := range persisted {
+			if !rt.Enabled {
+				continue
+			}
+			if err := routinesExtras.Schedule(rt); err != nil {
+				log.Printf("runyx: routine %q (%s) could not be rescheduled: %v", rt.Name, rt.ID, err)
+			}
+		}
+	}
 
 	regExtras := &api.RegistryExtras{Server: apiServer}
 	regExtras.RegisterRegistry(mux)

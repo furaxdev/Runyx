@@ -23,6 +23,7 @@ import (
 	"github.com/furaxdev/runyx/internal/modelstore"
 	"github.com/furaxdev/runyx/internal/plugin"
 	"github.com/furaxdev/runyx/internal/remote"
+	"github.com/furaxdev/runyx/internal/routines"
 	"github.com/furaxdev/runyx/internal/update"
 	"github.com/furaxdev/runyx/internal/version"
 	"github.com/furaxdev/runyx/internal/vision"
@@ -37,6 +38,12 @@ type Daemon struct {
 	Manager *backend.Manager
 	Auth    *TokenStore
 	History *history.Store
+
+	// Routines persists item 13's scheduled automation (a saved prompt
+	// run on a cron schedule against a model) across restarts; the
+	// Scheduler itself is in-memory only, so NewHTTPServer re-schedules
+	// every enabled routine from here each time the daemon starts.
+	Routines *routines.Store
 
 	// Transcriber and Vision are optional: nil when whisper.cpp / OCR
 	// aren't available, in which case the corresponding API endpoints
@@ -106,13 +113,19 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 		return nil, err
 	}
 
+	routinesStore, err := routines.Open(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+
 	d := &Daemon{
-		Config:  cfg,
-		HW:      hw,
-		Store:   store,
-		Manager: mgr,
-		Auth:    auth,
-		History: hist,
+		Config:   cfg,
+		HW:       hw,
+		Store:    store,
+		Manager:  mgr,
+		Auth:     auth,
+		History:  hist,
+		Routines: routinesStore,
 	}
 
 	if vision.Available() {
@@ -214,5 +227,8 @@ func (d *Daemon) Shutdown() {
 	d.Manager.StopAll()
 	if d.History != nil {
 		d.History.Close()
+	}
+	if d.Routines != nil {
+		d.Routines.Close()
 	}
 }

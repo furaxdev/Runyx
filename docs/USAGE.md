@@ -201,6 +201,23 @@ runyx update                   # checks GitHub for a newer release
   wired into `runyx serve`'s default config yet; use them by
   constructing them directly in a custom build, or wait for the
   config.toml + CLI surface that's a natural follow-up.
+- **Routines** — a saved prompt, run on a cron schedule against a
+  model, persisted across restarts (`internal/routines`). No tools, no
+  shell, no file access: each run is exactly one chat completion, the
+  same call a normal chat message makes.
+  - `GET /api/runyx/routines` — list all routines.
+  - `POST /api/runyx/routines` `{Name, CronExpr, Prompt, Model}` —
+    create one (enabled by default). An invalid `CronExpr` is rejected
+    with 400 and nothing is persisted.
+  - `POST /api/runyx/routines/{id}/toggle` `{Enabled}` — enable/disable
+    (also adds/removes it from the live scheduler).
+  - `DELETE /api/runyx/routines/{id}` — delete a routine and its run
+    history.
+  - `POST /api/runyx/routines/{id}/run-now` — trigger an out-of-band
+    run immediately (202 Accepted; runs asynchronously).
+  - `GET /api/runyx/routines/{id}/runs` — the routine's past runs
+    (newest first), each with `Output` or `Error` and start/finish
+    times.
 - `RUNYX_PORTABLE=1 runyx serve` keeps all data next to the binary
   (portable/USB-stick mode).
 - See `scripts/package/README.md` for packaging (Docker, Homebrew,
