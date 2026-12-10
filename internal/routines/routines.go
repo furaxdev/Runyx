@@ -14,9 +14,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/robfig/cron/v3"
 	_ "modernc.org/sqlite"
 )
 
@@ -24,7 +26,7 @@ import (
 type Routine struct {
 	ID        string
 	Name      string
-	CronExpr  string // standard 5-field cron expression
+	CronExpr  string // standard 5-field cron expression, see ValidateCron
 	Prompt    string
 	Model     string
 	Enabled   bool
@@ -137,8 +139,46 @@ func (s *Store) Get(id string) (Routine, error) {
 	return r, nil
 }
 
+// MinInterval is the shortest allowed time between two runs of a routine.
+const MinInterval = 5 * time.Minute
+
+var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+
+// ValidateCron accepts only a standard 5-field cron expression (no
+// @every/@hourly descriptors, no seconds field) that never fires more
+// often than every MinInterval.
+func ValidateCron(expr string) error {
+	if len(strings.Fields(expr)) != 5 {
+		return fmt.Errorf("cron expression %q must have exactly 5 fields (minute hour day month weekday)", expr)
+	}
+	sched, err := cronParser.Parse(expr)
+	if err != nil {
+		return fmt.Errorf("invalid cron expression %q: %w", expr, err)
+	}
+	// Scan a year of fire times (bounded) for the smallest gap.
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	prev := sched.Next(start)
+	if prev.IsZero() {
+		return fmt.Errorf("cron expression %q never fires", expr)
+	}
+	for i := 0; i < 2000 && prev.Sub(start) < 366*24*time.Hour; i++ {
+		next := sched.Next(prev)
+		if next.IsZero() {
+			break
+		}
+		if next.Sub(prev) < MinInterval {
+			return fmt.Errorf("cron expression %q fires more often than every %s", expr, MinInterval)
+		}
+		prev = next
+	}
+	return nil
+}
+
 // Create persists a new routine, enabled by default, and returns it.
 func (s *Store) Create(name, cronExpr, prompt, model string) (Routine, error) {
+	if err := ValidateCron(cronExpr); err != nil {
+		return Routine{}, err
+	}
 	r := Routine{
 		ID:        uuid.NewString(),
 		Name:      name,

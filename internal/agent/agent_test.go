@@ -100,7 +100,7 @@ func TestExecuteRespectsDenyPrefixes(t *testing.T) {
 	}
 }
 
-func TestSessionApprovalRemembersForSameReason(t *testing.T) {
+func TestSessionApprovalRemembersSameCommand(t *testing.T) {
 	requireGit(t)
 	dir := t.TempDir()
 	calls := 0
@@ -112,7 +112,7 @@ func TestSessionApprovalRemembersForSameReason(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	a.Execute(ctx, "sh", []string{"-c", "echo a > a.txt"}, "write files")
-	a.Execute(ctx, "sh", []string{"-c", "echo b > b.txt"}, "write files")
+	a.Execute(ctx, "sh", []string{"-c", "echo a > a.txt"}, "write files again")
 
 	if calls != 1 {
 		t.Errorf("expected the approval callback to run once (session-scoped), got %d calls", calls)
@@ -233,5 +233,122 @@ func TestAuditLogFileIsNotWorldReadable(t *testing.T) {
 	}
 	if info.Mode().Perm()&0o077 != 0 {
 		t.Errorf("audit.jsonl mode = %v, expected no group/other permission bits", info.Mode().Perm())
+	}
+}
+
+func TestRiskyCommandIsFlaggedToApprover(t *testing.T) {
+	requireGit(t)
+	dir := t.TempDir()
+	var seen Request
+	a := New(Policy{WorkDir: dir}, func(_ context.Context, req Request) (bool, ApprovalScope) {
+		seen = req
+		return false, ApprovalDenied
+	})
+	a.Execute(context.Background(), "python3", []string{"-c", "open('/etc/passwd')"}, "read")
+	if !seen.Risky || seen.RiskReason == "" || !strings.Contains(seen.Reason, "risky") {
+		t.Errorf("approver saw %+v, want the request flagged risky", seen)
+	}
+}
+
+func TestSessionApprovalIsKeyedOnCommandNotReason(t *testing.T) {
+	requireGit(t)
+	dir := t.TempDir()
+	var asked []string
+	a := New(Policy{WorkDir: dir}, func(_ context.Context, req Request) (bool, ApprovalScope) {
+		asked = append(asked, req.Command)
+		if req.Command == "ls" {
+			return true, ApprovalSession
+		}
+		return false, ApprovalDenied
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := a.Execute(ctx, "ls", nil, "R"); err != nil {
+		t.Fatalf("ls: %v", err)
+	}
+	if _, err := a.Execute(ctx, "sh", []string{"-c", "echo pwned > p.txt"}, "R"); err == nil {
+		t.Fatal("sh -c ran on the strength of an approval given to ls")
+	}
+	if len(asked) != 2 {
+		t.Errorf("approver asked %d times (%v), want 2", len(asked), asked)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "p.txt")); err == nil {
+		t.Error("p.txt exists: the unapproved command ran")
+	}
+}
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v (%s)", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestSnapshotAndUndoLeaveEnclosingRepoUntouched(t *testing.T) {
+	requireGit(t)
+	parent := t.TempDir()
+	gitIn(t, parent, "init", "-q")
+	os.WriteFile(filepath.Join(parent, "keep.txt"), []byte("parent work\n"), 0o644)
+	gitIn(t, parent, "add", "keep.txt")
+	gitIn(t, parent, "commit", "-q", "-m", "parent")
+	headBefore := gitIn(t, parent, "rev-parse", "HEAD")
+	os.WriteFile(filepath.Join(parent, "keep.txt"), []byte("uncommitted\n"), 0o644)
+
+	work := filepath.Join(parent, "work")
+	os.Mkdir(work, 0o755)
+	a := New(Policy{WorkDir: work}, func(context.Context, Request) (bool, ApprovalScope) { return true, ApprovalOnce })
+	a.SnapshotDir = t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	res, err := a.Execute(ctx, "touch", []string{"x.txt"}, "touch")
+	if err != nil || res.SnapshotID == "" {
+		t.Fatalf("Execute: %v, snapshot=%q", err, res.SnapshotID)
+	}
+	if err := a.Undo(ctx, res.SnapshotID); err != nil {
+		t.Fatalf("Undo: %v", err)
+	}
+	if h := gitIn(t, parent, "rev-parse", "HEAD"); h != headBefore {
+		t.Errorf("parent repo HEAD moved: %s -> %s", headBefore, h)
+	}
+	if n := gitIn(t, parent, "rev-list", "--count", "HEAD"); n != "1" {
+		t.Errorf("parent repo has %s commits, want 1", n)
+	}
+	if data, _ := os.ReadFile(filepath.Join(parent, "keep.txt")); string(data) != "uncommitted\n" {
+		t.Errorf("parent's uncommitted change was lost: %q", data)
+	}
+	if err := a.Undo(ctx, headBefore); err == nil {
+		t.Error("Undo accepted a ref this agent never issued")
+	}
+	if err := a.Undo(ctx, "HEAD~1"); err == nil {
+		t.Error("Undo accepted an arbitrary ref")
+	}
+}
+
+func TestSnapshotDoesNotRunPlantedHooks(t *testing.T) {
+	requireGit(t)
+	work := t.TempDir()
+	gitIn(t, work, "init", "-q")
+	marker := filepath.Join(t.TempDir(), "hook-ran")
+	hook := "#!/bin/sh\ntouch " + marker + "\n"
+	for _, name := range []string{"pre-commit", "post-commit", "commit-msg"} {
+		os.WriteFile(filepath.Join(work, ".git", "hooks", name), []byte(hook), 0o755)
+	}
+	gitIn(t, work, "config", "core.hooksPath", ".git/hooks")
+
+	a := New(Policy{WorkDir: work}, func(context.Context, Request) (bool, ApprovalScope) { return true, ApprovalOnce })
+	a.SnapshotDir = t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	res, err := a.Execute(ctx, "touch", []string{"x.txt"}, "touch")
+	if err != nil || res.SnapshotID == "" {
+		t.Fatalf("Execute: %v, snapshot=%q", err, res.SnapshotID)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("a hook planted in the workdir's .git ran during snapshot")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/furaxdev/runyx/internal/automation"
@@ -24,6 +25,8 @@ type RoutinesExtras struct {
 	Store     *routines.Store
 	Scheduler *automation.Scheduler
 	Server    *Server // for ensureInstance + bench.Run, same as M6Extras' bench/arena
+
+	running sync.Map // routine ID -> struct{}, while a run is in progress
 }
 
 // RegisterRoutines wires the routes onto mux.
@@ -41,6 +44,9 @@ func (e *RoutinesExtras) RegisterRoutines(mux *http.ServeMux) {
 // startup to restore every enabled routine's schedule (routines persist
 // across restarts; Scheduler itself is in-memory only).
 func (e *RoutinesExtras) Schedule(r routines.Routine) error {
+	if err := routines.ValidateCron(r.CronExpr); err != nil {
+		return err
+	}
 	return e.Scheduler.Add(automation.Task{
 		ID:       r.ID,
 		Name:     r.Name,
@@ -56,8 +62,21 @@ func (e *RoutinesExtras) Schedule(r routines.Routine) error {
 // failure, the model erroring) are recorded as a failed Run, not
 // returned anywhere a caller would see synchronously, since this also
 // runs from the cron scheduler's own goroutine with no caller to
-// return to.
+// return to. A run is skipped while the previous one is still going.
 func (e *RoutinesExtras) run(r routines.Routine) {
+	if !e.tryStart(r.ID) {
+		return
+	}
+	defer e.running.Delete(r.ID)
+	e.execute(r)
+}
+
+func (e *RoutinesExtras) tryStart(id string) bool {
+	_, busy := e.running.LoadOrStore(id, struct{}{})
+	return !busy
+}
+
+func (e *RoutinesExtras) execute(r routines.Routine) {
 	run := routines.Run{ID: uuid.NewString(), RoutineID: r.ID, StartedAt: time.Now().UTC()}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -90,6 +109,10 @@ func (e *RoutinesExtras) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.Prompt) == "" || strings.TrimSpace(req.Model) == "" {
 		writeError(w, http.StatusBadRequest, jsonErr("Name, Prompt, and Model are all required"))
+		return
+	}
+	if err := routines.ValidateCron(req.CronExpr); err != nil {
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	created, err := e.Store.Create(req.Name, req.CronExpr, req.Prompt, req.Model)
@@ -156,7 +179,14 @@ func (e *RoutinesExtras) handleRunNow(w http.ResponseWriter, r *http.Request) {
 	// which can take well over any reasonable HTTP response time. The
 	// caller polls GET .../runs afterward to see the result, same
 	// shape as a scheduled run.
-	go e.run(rt)
+	if !e.tryStart(rt.ID) {
+		writeError(w, http.StatusConflict, jsonErr("this routine is already running"))
+		return
+	}
+	go func() {
+		defer e.running.Delete(rt.ID)
+		e.execute(rt)
+	}()
 	w.WriteHeader(http.StatusAccepted)
 }
 

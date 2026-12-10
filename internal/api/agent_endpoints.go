@@ -57,6 +57,9 @@ func (a *AgentExtras) handleExecute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *AgentExtras) handleUndo(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	if a.Agent == nil {
 		writeError(w, http.StatusServiceUnavailable, jsonErr("the shell agent is not configured (set agent_work_dir in config.toml to enable it)"))
 		return
@@ -67,13 +70,16 @@ func (a *AgentExtras) handleUndo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.Agent.Undo(r.Context(), req.SnapshotID); err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
 }
 
 func (a *AgentExtras) handleInterpreterRun(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	if a.Interpreter == nil {
 		writeError(w, http.StatusServiceUnavailable, jsonErr("the code interpreter is not configured (set interpreter_work_dir in config.toml to enable it)"))
 		return
