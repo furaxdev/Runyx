@@ -15,6 +15,7 @@
   import SearchMessages from "./lib/SearchMessages.svelte";
   import ShortcutsHelp from "./lib/ShortcutsHelp.svelte";
   import EasterEggToast from "./lib/EasterEggToast.svelte";
+  import ApprovalBanner from "./lib/ApprovalBanner.svelte";
 
   type View = "home" | "chat" | "models" | "pairing" | "settings" | "agent";
   let view: View = "home";
@@ -300,6 +301,7 @@
 <SearchMessages bind:open={searchOpen} {conversations} onJump={onSearchJump} {reduceMotion} />
 <ShortcutsHelp bind:open={shortcutsOpen} {reduceMotion} />
 <EasterEggToast message={eggMessage} {reduceMotion} />
+<ApprovalBanner {reduceMotion} />
 
 <style>
   .app {

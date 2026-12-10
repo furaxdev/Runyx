@@ -182,4 +182,58 @@ final class RunyxClient {
         }
         return try JSONDecoder().decode(AttachmentResult.self, from: data)
     }
+
+    /// Asks this daemon's PC to let this phone control its screen,
+    /// mouse, and keyboard (Desktop Control). Blocks until a human on
+    /// that PC approves, denies, or the request expires (the request
+    /// timeout below is intentionally long -- see internal/approval's
+    /// DefaultTTL of 10 minutes -- since a human may not be looking at
+    /// their PC right away).
+    func requestDesktopControl(requesterLabel: String) async throws -> String {
+        var req = request("/api/runyx/desktop/request", method: "POST")
+        req.timeoutInterval = 11 * 60
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["RequesterLabel": requesterLabel])
+        let (data, response) = try await session.data(for: req)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw RunyxClientError.badResponse(http.statusCode)
+        }
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let token = obj["token"] as? String else {
+            throw RunyxClientError.noBody
+        }
+        return token
+    }
+
+    /// Fetches the controlled PC's current screen as PNG data.
+    func desktopScreenshot(token: String) async throws -> Data {
+        var req = request("/api/runyx/desktop/screenshot", method: "POST")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["Token": token])
+        let (data, response) = try await session.data(for: req)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw RunyxClientError.badResponse(http.statusCode)
+        }
+        return data
+    }
+
+    /// Sends one input action (move/click/scroll/type/key) to the
+    /// controlled PC. `extra` holds whichever of X/Y/Button/DY/Text/Key
+    /// that action needs; see internal/api/desktop_endpoints.go.
+    func desktopInput(token: String, action: String, extra: [String: Any] = [:]) async throws {
+        var payload: [String: Any] = ["Token": token, "Action": action]
+        for (k, v) in extra { payload[k] = v }
+        var req = request("/api/runyx/desktop/input", method: "POST")
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let (_, response) = try await session.data(for: req)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw RunyxClientError.badResponse(http.statusCode)
+        }
+    }
+
+    /// Ends a Desktop Control session early. Best-effort: the session
+    /// also expires on its own TTL, so a failure here isn't surfaced.
+    func endDesktopControl(token: String) async {
+        var req = request("/api/runyx/desktop/end", method: "POST")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["Token": token])
+        _ = try? await session.data(for: req)
+    }
 }

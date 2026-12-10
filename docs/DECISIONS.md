@@ -2047,3 +2047,53 @@ persisted, enabled routine into the Scheduler on every startup, since
 nothing else does. A routine whose cron expression is rejected at
 create time rolls back its just-inserted row rather than leaving an
 unscheduled routine the user can never actually trigger.
+
+## 2026-12-10 — Desktop Control: full screen+mouse+keyboard, human-gated, reusing `internal/approval`
+
+Scope confirmed directly: full control (screen + mouse + keyboard,
+like Claude's own computer use), not a narrower fixed action set and
+not the shell agent (item 21) -- a deliberate, separate feature.
+Equally confirmed directly: a human must confirm on this PC before any
+session starts, every time, never "automatic because the phone is
+already paired".
+
+That confirmation step reuses `internal/approval.Queue` exactly as the
+shell agent already does, rather than inventing a second approval
+mechanism: `desktopcontrol.Manager.RequestSession` submits an
+`approval.Request{Kind: "desktop_control", ...}` and blocks the same
+way `agent.Agent`'s `ApprovalFunc` does. This incidentally closes a
+real, separate pre-existing gap: the approval queue has existed since
+the shell agent was built, but **no client (TUI, web, iOS, Android) had
+ever shown a pending approval at all** -- `web/src/lib/
+ApprovalBanner.svelte` (polling `GET /api/runyx/approvals` every 2s) is
+the first one, and it covers both shell-command approvals and Desktop
+Control sessions since both ride the same queue.
+
+A session is exclusive (one phone controls the mouse at a time --
+`internal/desktopcontrol.Manager` evicts any prior session on a new
+approval) and time-boxed (`sessionTTL`, 15 minutes) rather than an
+approval granting indefinite control: re-approval is required once it
+lapses.
+
+**Per-platform backends, each real, no fakes**: Windows (GDI's BitBlt/
+GetDIBits + user32's mouse_event/keybd_event/SendInput, pure Go via
+`syscall.NewLazyDLL` -- no cgo, matching the pure-Go-cross-compile
+policy from the SQLite-driver decision above), Linux (the X11 wire
+protocol directly via `github.com/jezek/xgb`, XTEST's FakeInput for
+input, `GetImage` for capture -- also no cgo, and genuinely verified
+against a real virtual X server via Xvfb, both in this sandbox and now
+in CI's `build-test-lint` job), and macOS (Quartz/Core Graphics,
+`CGEventCreate*`/`CGEventPost`/`CGDisplayCreateImage`, which has no
+pure-Go syscall equivalent, so this one needs cgo -- gated to the
+native `darwin-release` job only, same `cgo`-build-tag pattern
+`internal/guiwindow`'s `native_cgo_windows.go` already established).
+See docs/BLOCKED.md for exactly what is and isn't verified on each
+platform, and the one deliberate, documented limitation (Linux
+`TypeText` covers Latin-1 only, sufficient for French plus ASCII, not
+arbitrary Unicode).
+
+Deliberately NOT built here: a Desktop Control view in the web UI
+itself -- the web UI runs on/near the PC being controlled, so "the PC
+asks to control itself" makes no sense; the phone (iOS, via the new
+`DesktopControlView.swift`) is the actual requester, and the PC's web
+UI's job is only to show the approval prompt.

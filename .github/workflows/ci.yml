@@ -31,8 +31,15 @@ jobs:
       - name: go build
         run: go build ./...
 
+      - name: Install Xvfb (real X server for internal/desktopcontrol's Linux test)
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
       - name: go test
-        run: go test -race ./...
+        # Wrapped in xvfb-run so internal/desktopcontrol's
+        # TestLinuxControllerAgainstRealXServer runs for real against a
+        # virtual X server instead of skipping for lack of $DISPLAY --
+        # same "real, not faked" bar as the rest of this suite.
+        run: xvfb-run -a --server-args="-screen 0 1280x800x24" go test -race ./...
 
       - name: No emoji in source/docs
         run: sh scripts/check-no-emoji.sh

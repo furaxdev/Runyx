@@ -179,6 +179,30 @@ verify on real hardware.
       (Moondream/SmolVLM/Qwen-VL) was never actually pulled or run here
       (needs a real llama-server binary, see docs/BLOCKED.md) — the
       degrade-to-OCR-only path IS the one exercised live.
+- [~] 32. Desktop Control — full screen + mouse + keyboard control of
+      the PC from a paired device (`internal/desktopcontrol`), gated by
+      a human confirmation on the PC itself, reusing `internal/approval`
+      exactly as the shell agent does (never auto-approved just because
+      a device is paired). Sessions are exclusive and time-boxed
+      (15 min, then re-approval). HTTP surface: `/api/runyx/desktop/
+      request|screenshot|input|end` (`internal/api/
+      desktop_endpoints.go`), unit + HTTP-handler tested (6 tests) with
+      a recorder controller. **Linux backend is real and verified
+      against a real (virtual, Xvfb) X server**, in this sandbox and now
+      in CI (`TestLinuxControllerAgainstRealXServer`): real XTEST
+      FakeInput input injection, real GetImage screen capture, pure Go
+      (no cgo) via `github.com/jezek/xgb`. Windows (GDI + user32, also
+      pure Go, no cgo) and macOS (Quartz/Core Graphics, cgo, gated to
+      the native darwin-release job) backends are written against each
+      platform's real, documented API and compile cross-platform, but
+      were never run against a real display on either OS — no Windows or
+      macOS machine in this sandbox; see docs/BLOCKED.md. `web/src/lib/
+      ApprovalBanner.svelte` is the first UI anywhere that shows a
+      pending approval at all (closing a separate, pre-existing gap —
+      the approval queue had no client surface before this). iOS gets a
+      new "Desktop" tab (`DesktopControlView.swift`): request control,
+      poll the live screenshot, tap-to-click, type text, named-key
+      buttons.
 
 ## M3 — Knowledge
 

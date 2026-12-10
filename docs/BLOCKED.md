@@ -209,3 +209,48 @@ networks going forward, item 20 (web search) will just reliably skip
 its real-network coverage in those environments — the feature itself is
 unaffected for an end user running `runyx serve` from an ordinary
 residential/office network, which DuckDuckGo has no reason to challenge.
+
+## Desktop Control: Windows/macOS backends compile but were never run against a real display
+
+internal/desktopcontrol's per-platform screen-capture/input backends
+(see docs/DECISIONS.md's entry on this) were written directly against
+each OS's real API (GDI/user32 on Windows via pure-Go syscalls, Quartz/
+Core Graphics on macOS via cgo), verified only by `go build`/`go vet`
+cross-compiling for `windows/amd64` and `darwin/arm64` in this sandbox
+-- there is no Windows or macOS machine anywhere in this repository's
+sandbox to actually run them against. CI's `windows-release` leg only
+cross-compiles (no native Windows runner in that job), and
+`darwin-release`'s native macos-26 runner only smoke-tests
+`runyx version`, nothing GUI-interactive. **Impact**: the Windows
+SendInput/GetDIBits struct layouts and the macOS CGEvent/
+CGImageDestination calls are correct by careful reading of each
+platform's documented C struct layout and API contracts, not by having
+actually clicked a real button or captured a real pixel on either OS.
+
+**The Linux backend is the one real exception**: it was verified for
+real, in this very sandbox and in CI, against an actual (virtual, via
+Xvfb) X server -- see `TestLinuxControllerAgainstRealXServer` in
+`internal/desktopcontrol/controller_linux_test.go`, which does a real
+GetImage capture and real XTEST FakeInput calls over a real X11
+connection, not a fake one.
+
+**Known, documented limitation, not a bug**: Linux `TypeText` only
+covers Latin-1 (U+0000-U+00FF -- every character French needs, plus
+ASCII) and only characters whose keysym already exists somewhere in
+the live keyboard layout (a bare Xvfb server with no xkbcomp layout
+loaded has no accented keys bound at all, confirmed live by that same
+test). A full, universal fix (temporarily remapping a spare keycode via
+`ChangeKeyboardMapping`, the way `xdotool type` handles arbitrary
+Unicode) is a real follow-up, not attempted here given the scope
+already covered. Windows and macOS have no such limitation: SendInput's
+`KEYEVENTF_UNICODE` and `CGEventKeyboardSetUnicodeString` both accept
+any Unicode code point directly.
+
+Recommended real next step, if a Windows or macOS machine becomes
+available: run `internal/desktopcontrol`'s test suite there directly
+(no code changes needed -- `TestLinuxControllerAgainstRealXServer`'s
+Linux-only build tag is the only platform-gated test file; a similar
+`controller_windows_test.go`/`controller_darwin_test.go` doing the
+equivalent real round-trip, e.g. screenshotting after opening Notepad/
+TextEdit and typing into it, would close this gap the same way the
+Linux one already is).

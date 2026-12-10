@@ -110,6 +110,16 @@ export interface PullProgress {
   error?: string;
 }
 
+export interface ApprovalRequest {
+  id: string;
+  kind: string;
+  summary: string;
+  detail: string;
+  hash: string;
+  created_at: string;
+  expires_at: string;
+}
+
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body = await res.text().catch(() => "");
@@ -252,6 +262,58 @@ export const api = {
       json<{ file_name: string; kind: string; text: string; warnings?: string[] }>(r)
     );
   },
+
+  // Pending human-approval requests (shell commands, Desktop Control
+  // sessions, ...) -- see internal/approval. listApprovals is meant to
+  // be polled; decideApproval's hash must be the exact one shown, or
+  // the daemon refuses the decision (the request's content changed
+  // since it was shown).
+  listApprovals: () => fetch("/api/runyx/approvals").then((r) => json<ApprovalRequest[]>(r)),
+  decideApproval: (id: string, hash: string, allow: boolean) =>
+    fetch(`/api/runyx/approvals/${id}/decide`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ Hash: hash, Allow: allow }),
+    }).then((r) => {
+      if (!r.ok) throw new Error(`decide approval failed: HTTP ${r.status}`);
+    }),
+
+  // Desktop Control: request blocks (the daemon submits an approval
+  // request and waits for a human on the PC to decide) until approved,
+  // denied, or it expires. Call sites should expect this to take a
+  // while and show that, rather than a frozen button.
+  requestDesktopControl: (requesterLabel: string) =>
+    fetch("/api/runyx/desktop/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ RequesterLabel: requesterLabel }),
+    }).then((r) => json<{ token: string }>(r)),
+  desktopScreenshot: (token: string) =>
+    fetch("/api/runyx/desktop/screenshot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ Token: token }),
+    }).then((r) => {
+      if (!r.ok) throw new Error(`screenshot failed: HTTP ${r.status}`);
+      return r.blob();
+    }),
+  desktopInput: (
+    token: string,
+    input: { Action: string; X?: number; Y?: number; Button?: string; DY?: number; Text?: string; Key?: string }
+  ) =>
+    fetch("/api/runyx/desktop/input", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ Token: token, ...input }),
+    }).then((r) => {
+      if (!r.ok) throw new Error(`input failed: HTTP ${r.status}`);
+    }),
+  endDesktopControl: (token: string) =>
+    fetch("/api/runyx/desktop/end", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ Token: token }),
+    }),
 
   // Streams assistant text via the OpenAI-compatible endpoint, calling
   // onDelta for each token chunk.

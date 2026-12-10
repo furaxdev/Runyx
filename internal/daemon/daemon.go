@@ -17,6 +17,7 @@ import (
 	"github.com/furaxdev/runyx/internal/backend"
 	"github.com/furaxdev/runyx/internal/colibri"
 	"github.com/furaxdev/runyx/internal/config"
+	"github.com/furaxdev/runyx/internal/desktopcontrol"
 	"github.com/furaxdev/runyx/internal/history"
 	"github.com/furaxdev/runyx/internal/hwdetect"
 	"github.com/furaxdev/runyx/internal/interpreter"
@@ -64,6 +65,16 @@ type Daemon struct {
 	// never 500s on it; Agent.Approve is only wired to it when the
 	// shell agent itself is enabled.
 	Approvals *approval.Queue
+
+	// Desktop is "Desktop Control": full screen/mouse/keyboard control
+	// from a paired device, gated by the same Approvals queue above.
+	// Always set (never nil), so the HTTP API never 500s on it; its
+	// underlying Controller is nil on a platform/build with no real
+	// capture/input backend (see internal/desktopcontrol's
+	// controller_*.go files), in which case every actual
+	// screenshot/input call fails with a clear error instead of the
+	// manager itself being unavailable.
+	Desktop *desktopcontrol.Manager
 
 	// Synthesizer is nil unless Piper is found on PATH.
 	Synthesizer *voice.Synthesizer
@@ -157,6 +168,17 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 	d.UpdateChecker = update.NewChecker(version.Version)
 
 	d.Approvals = approval.NewQueue()
+	desktopCtrl, err := desktopcontrol.NewController()
+	if err != nil {
+		// No real backend for this platform/session (e.g. Linux with
+		// no $DISPLAY) -- log.Printf, not a fatal New() error: every
+		// other daemon feature still works, and Desktop/Apply/
+		// Screenshot just fail with that same error once a session is
+		// requested, same as Transcriber/Vision/Synthesizer degrading
+		// above.
+		log.Printf("runyx: desktop control has no backend on this platform/session: %v", err)
+	}
+	d.Desktop = desktopcontrol.NewManager(desktopCtrl, d.Approvals)
 	if cfg.AgentWorkDir != "" {
 		d.Agent = agent.New(agent.Policy{WorkDir: cfg.AgentWorkDir}, approvalAdapter(d.Approvals))
 		d.Agent.AuditLogDir = cfg.DataDir

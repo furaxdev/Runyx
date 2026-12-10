@@ -134,11 +134,13 @@ interpreter_work_dir = "/home/you/runyx-interpreter-workspace"
 ```
 
 - `POST /api/runyx/agent/execute` `{command, args, reason}` — runs a
-  shell command inside `agent_work_dir`. **Currently always refused**
-  when reached through `runyx serve`: no interactive approval UI exists
-  yet (see docs/BLOCKED.md). The policy/snapshot/audit/undo machinery
-  itself is implemented and tested; only the "ask a human and wait" loop
-  is missing.
+  shell command inside `agent_work_dir`. Blocks until a human decides:
+  the web UI's `ApprovalBanner` (shown globally, in every view) polls
+  `GET /api/runyx/approvals` and lets a human Allow/Deny from
+  `POST /api/runyx/approvals/{id}/decide` — the first client to actually
+  show this (see docs/DECISIONS.md's 2026-12-10 Desktop Control entry).
+  A request left unanswered expires after 10 minutes (refused, not
+  allowed).
 - `POST /api/runyx/agent/undo` `{snapshot_id}` — resets the work dir to
   a prior git snapshot.
 - `POST /api/runyx/interpreter/run` `{code}` — runs Python inside
@@ -149,6 +151,35 @@ interpreter_work_dir = "/home/you/runyx-interpreter-workspace"
   vision, voice, web search) and the list of device tokens.
 - `runyx mcp-serve` exposes Runyx's own tools (currently just
   `web_search`) to any MCP-aware client over stdio.
+
+### Desktop Control
+
+Full screen + mouse + keyboard control of this PC from a paired device
+(like Claude's own computer use), always gated by a human confirmation
+on this PC — never automatic just because a device is paired. Always
+on (no config.toml flag): the approval step is the safety ceiling, same
+posture as the shell agent above.
+
+- `POST /api/runyx/desktop/request` `{RequesterLabel}` — asks for a
+  session; blocks until a human approves it on the PC (same
+  `ApprovalBanner` as the shell agent), denies it, or it expires (10
+  min). Returns `{token}` on approval. A session is exclusive (starting
+  a new one ends any other) and lasts 15 minutes, after which a fresh
+  request (and a fresh approval) is needed.
+- `POST /api/runyx/desktop/screenshot` `{Token}` — the PC's current
+  screen, as PNG bytes.
+- `POST /api/runyx/desktop/input` `{Token, Action, ...}` — one input
+  event: `Action: "move"` (`X, Y`), `"click"` (`Button: "left"|"right"|
+  "middle"`), `"scroll"` (`DY`, notches, positive = up), `"type"`
+  (`Text`), or `"key"` (`Key`: `"enter"|"escape"|"tab"|"backspace"|
+  "space"|"up"|"down"|"left"|"right"`).
+- `POST /api/runyx/desktop/end` `{Token}` — ends the session early.
+
+Linux's screen capture/input (`internal/desktopcontrol`) needs a real
+X11 `$DISPLAY` (no Wayland support — see its package doc comment).
+Windows and macOS backends are implemented against each platform's real
+API but weren't run against a real display anywhere this was built —
+see docs/BLOCKED.md.
 
 ## Voice, pairing & remote fallback (M5)
 

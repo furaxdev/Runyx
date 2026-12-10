@@ -18,6 +18,9 @@ struct RootTabView: View {
             Tab("Models", systemImage: "cpu") {
                 ModelsView(viewModel: viewModel)
             }
+            Tab("Desktop", systemImage: "display") {
+                DesktopControlView(viewModel: viewModel)
+            }
             Tab("Settings", systemImage: "gearshape.fill") {
                 SettingsView(viewModel: viewModel)
             }
