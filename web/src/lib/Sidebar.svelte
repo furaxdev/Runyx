@@ -19,6 +19,7 @@
     Star,
     SettingsIcon,
     Pencil,
+    Trash2,
     Check,
     X,
   } from "./icons";
@@ -33,6 +34,7 @@
   export let onTogglePin: (id: string, pinned: boolean) => void;
   export let onOpenDownloads: () => void;
   export let onRename: (id: string, title: string) => void;
+  export let onDelete: (id: string) => void;
   export let reduceMotion = false;
 
   // Easter egg 2/3: click the logo mark 7 times quickly and it spins
@@ -76,6 +78,11 @@
 
   function cancelRename() {
     renamingId = null;
+  }
+
+  function confirmDelete(c: Conversation) {
+    const name = c.Title || c.Model || "this conversation";
+    if (window.confirm(`Delete "${name}" and all its messages? This cannot be undone.`)) onDelete(c.ID);
   }
 
   // Minimal Svelte action: focuses (and selects) an input the instant
@@ -241,6 +248,9 @@
                 </button>
                 <button class="pin rename" title="Rename" aria-label="Rename conversation" on:click={() => startRename(c)}>
                   <Pencil size={12} aria-hidden="true" />
+                </button>
+                <button class="pin rename" title="Delete" aria-label="Delete conversation" on:click={() => confirmDelete(c)}>
+                  <Trash2 size={12} aria-hidden="true" />
                 </button>
                 <button class="pin" title={c.Pinned ? "Unpin" : "Pin"} on:click={() => onTogglePin(c.ID, !c.Pinned)}>
                   <Star size={13} fill={c.Pinned ? "currentColor" : "none"} aria-hidden="true" />

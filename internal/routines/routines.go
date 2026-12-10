@@ -52,7 +52,7 @@ type Store struct {
 // each package's migrations independent.
 func Open(dataDir string) (*Store, error) {
 	path := filepath.Join(dataDir, "routines.db")
-	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
+	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=secure_delete(1)")
 	if err != nil {
 		return nil, fmt.Errorf("open routines db: %w", err)
 	}

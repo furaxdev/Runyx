@@ -130,6 +130,24 @@ func TestRenameOverHTTP(t *testing.T) {
 	}
 }
 
+func TestDeleteConversationOverHTTP(t *testing.T) {
+	mux, hist := newTestMux(t)
+	conv, _ := hist.NewConversation("t", "m", "")
+	hist.AddMessage(conv.ID, "", "main", "user", "quokkaword")
+
+	rec := doJSON(t, mux, "DELETE", "/api/runyx/conversations/"+conv.ID, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if hits, _ := hist.Search("quokkaword", 10); len(hits) != 0 {
+		t.Errorf("search after delete returned %d hits", len(hits))
+	}
+	rec = doJSON(t, mux, "DELETE", "/api/runyx/conversations/"+conv.ID, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("second delete: status %d, want 404", rec.Code)
+	}
+}
+
 func TestRenameRejectsEmptyTitle(t *testing.T) {
 	mux, hist := newTestMux(t)
 	conv, _ := hist.NewConversation("Keep me", "m", "")

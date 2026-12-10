@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -37,6 +38,7 @@ type RunyxExtras struct {
 func (s *Server) RegisterRunyx(mux *http.ServeMux, extras *RunyxExtras) {
 	mux.HandleFunc("GET /api/runyx/conversations", extras.handleListConversations)
 	mux.HandleFunc("POST /api/runyx/conversations", extras.handleNewConversation)
+	mux.HandleFunc("DELETE /api/runyx/conversations/{id}", extras.handleDeleteConversation)
 	mux.HandleFunc("GET /api/runyx/conversations/{id}/messages", extras.handleMessages)
 	mux.HandleFunc("POST /api/runyx/conversations/{id}/messages", extras.handleAddMessage)
 	mux.HandleFunc("POST /api/runyx/conversations/{id}/fork", extras.handleFork)
@@ -147,6 +149,22 @@ func (e *RunyxExtras) handleFork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+func (e *RunyxExtras) handleDeleteConversation(w http.ResponseWriter, r *http.Request) {
+	if !e.requireHistory(w) {
+		return
+	}
+	err := e.History.DeleteConversation(r.PathValue("id"))
+	if errors.Is(err, history.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (e *RunyxExtras) handlePin(w http.ResponseWriter, r *http.Request) {
