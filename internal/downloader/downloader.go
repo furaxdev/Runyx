@@ -107,6 +107,8 @@ func Download(ctx context.Context, client *http.Client, url, dest string, opts O
 			return fmt.Errorf("checksum: %w", err)
 		}
 		if sum != opts.ExpectedSHA256 {
+			os.Remove(part)
+			os.Remove(statePath(part))
 			return fmt.Errorf("%w: got %s, want %s", ErrChecksumMismatch, sum, opts.ExpectedSHA256)
 		}
 	}

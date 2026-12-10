@@ -109,3 +109,48 @@ func TestScanOllamaModels(t *testing.T) {
 		t.Errorf("imported model should reference blob in place, got %q", mdl.File)
 	}
 }
+
+func TestDestPathRejectsTraversal(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := []struct{ repo, file string }{
+		{"attacker/repo", "x.gguf#/../../../.bashrc"},
+		{"attacker/repo", "x.gguf?/../../../.bashrc"},
+		{"attacker/repo", "../../../.bashrc.gguf"},
+		{"attacker/repo", "q4/../../evil.gguf"},
+		{"attacker/repo", "/etc/evil.gguf"},
+		{"attacker/repo", `..\..\evil.gguf`},
+		{"attacker/repo", "x%2F..%2Fevil.gguf"},
+		{"attacker/repo", "x.bin"},
+		{"attacker/repo", ""},
+		{"../..", "x.gguf"},
+		{"attacker", "x.gguf"},
+		{"a/b/c", "x.gguf"},
+		{"a/..", "x.gguf"},
+		{`a\b/c`, "x.gguf"},
+	}
+	for _, tc := range bad {
+		if p, err := s.DestPath(tc.repo, tc.file); err == nil {
+			t.Errorf("DestPath(%q, %q) = %q, want error", tc.repo, tc.file, p)
+		}
+	}
+}
+
+func TestDestPathAccepts(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"qwen2.5-0.5b-instruct-q4_k_m.gguf", "Q4_K_M/model-00001-of-00002.gguf"} {
+		p, err := s.DestPath("Qwen/Qwen2.5-0.5B-Instruct-GGUF", file)
+		if err != nil {
+			t.Fatalf("DestPath(%q): %v", file, err)
+		}
+		if filepath.Dir(p) != dir && filepath.Dir(filepath.Dir(p)) != dir {
+			t.Errorf("DestPath(%q) = %q, not inside %q", file, p, dir)
+		}
+	}
+}

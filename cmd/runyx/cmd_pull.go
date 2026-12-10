@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/furaxdev/runyx/internal/downloader"
+	"github.com/furaxdev/runyx/internal/modelstore"
 )
 
 // cmdPull downloads a GGUF model from Hugging Face. Accepts either
@@ -28,6 +29,9 @@ func cmdPull(args []string) error {
 	ctx := context.Background()
 
 	if file == "" {
+		if err := modelstore.ValidateRepo(repo); err != nil {
+			return err
+		}
 		files, err := downloader.ListGGUFFiles(ctx, nil, repo)
 		if err != nil {
 			return fmt.Errorf("list files in %s: %w", repo, err)
@@ -39,8 +43,11 @@ func cmdPull(args []string) error {
 		fmt.Printf("Selected %s (use %s:<file> to pick a different quantization)\n", file, repo)
 	}
 
+	dest, err := store.DestPath(repo, file)
+	if err != nil {
+		return err
+	}
 	url := downloader.FileURL(repo, file)
-	dest := store.DestPath(repo, file)
 
 	name := args[0]
 	fmt.Printf("Pulling %s...\n", name)

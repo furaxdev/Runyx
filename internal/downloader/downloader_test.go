@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
@@ -91,8 +92,21 @@ func TestDownloadChecksumMismatch(t *testing.T) {
 		Concurrency:    1,
 		ExpectedSHA256: "0000000000000000000000000000000000000000000000000000000000000000",
 	})
-	if err == nil {
-		t.Fatal("expected checksum mismatch error")
+	if !errors.Is(err, ErrChecksumMismatch) {
+		t.Fatalf("err = %v, want ErrChecksumMismatch", err)
+	}
+	for _, p := range []string{dest, partPath(dest), statePath(partPath(dest))} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s should not exist after a checksum mismatch", p)
+		}
+	}
+}
+
+func TestFileURLEscapesSegments(t *testing.T) {
+	got := FileURL("owner/repo", "q4/x#y?.gguf")
+	want := HFAPIBase + "/owner/repo/resolve/main/q4/x%23y%3F.gguf"
+	if got != want {
+		t.Errorf("FileURL = %q, want %q", got, want)
 	}
 }
 
