@@ -66,6 +66,10 @@ type Daemon struct {
 	// shell agent itself is enabled.
 	Approvals *approval.Queue
 
+	// Modes is the PC owner's permission mode (ask / plan / auto /
+	// bypass), consulted before anything reaches Approvals.
+	Modes *approval.ModeStore
+
 	// Desktop is "Desktop Control": full screen/mouse/keyboard control
 	// from a paired device, gated by the same Approvals queue above.
 	// Always set (never nil), so the HTTP API never 500s on it; its
@@ -168,6 +172,11 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 	d.UpdateChecker = update.NewChecker(version.Version)
 
 	d.Approvals = approval.NewQueue()
+	modes, err := approval.OpenModeStore(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	d.Modes = modes
 	desktopCtrl, err := desktopcontrol.NewController()
 	if err != nil {
 		// No real backend for this platform/session (e.g. Linux with
@@ -179,8 +188,9 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 		log.Printf("runyx: desktop control has no backend on this platform/session: %v", err)
 	}
 	d.Desktop = desktopcontrol.NewManager(desktopCtrl, d.Approvals)
+	d.Desktop.Modes = d.Modes
 	if cfg.AgentWorkDir != "" {
-		d.Agent = agent.New(agent.Policy{WorkDir: cfg.AgentWorkDir}, approvalAdapter(d.Approvals))
+		d.Agent = agent.New(agent.Policy{WorkDir: cfg.AgentWorkDir}, approvalAdapter(d.Approvals, d.Modes))
 		d.Agent.AuditLogDir = cfg.DataDir
 	}
 	if cfg.InterpreterWorkDir != "" {
@@ -198,8 +208,15 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 // or "always") because the approval queue has no notion of "this
 // reason, for the rest of the process" — agent.Agent itself already
 // remembers those on top of whatever this returns.
-func approvalAdapter(q *approval.Queue) agent.ApprovalFunc {
+func approvalAdapter(q *approval.Queue, modes *approval.ModeStore) agent.ApprovalFunc {
 	return func(ctx context.Context, req agent.Request) (bool, agent.ApprovalScope) {
+		if allow, decided := modes.Policy("command", agent.IsReadOnly(req.Command, req.Args)); decided {
+			log.Printf("runyx: permission mode %q %s command %q without asking", modes.Get().Mode, map[bool]string{true: "allowed", false: "refused"}[allow], req.Command)
+			if allow {
+				return true, agent.ApprovalOnce
+			}
+			return false, agent.ApprovalDenied
+		}
 		detail := fmt.Sprintf("command: %s\nargs: %v\nworkdir: %s\nreason: %s", req.Command, req.Args, req.WorkDir, req.Reason)
 		areq := approval.NewRequest("command", req.String(), detail)
 		decision, err := q.Submit(ctx, areq)

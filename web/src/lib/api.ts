@@ -110,6 +110,11 @@ export interface PullProgress {
   error?: string;
 }
 
+export interface PermissionModeState {
+  mode: "ask" | "plan" | "auto" | "bypass";
+  bypass_until?: string;
+}
+
 export interface DesktopStatus {
   active: boolean;
   device_name?: string;
@@ -314,6 +319,13 @@ export const api = {
     }).then((r) => {
       if (!r.ok) throw new Error(`input failed: HTTP ${r.status}`);
     }),
+  permissionMode: () => fetch("/api/runyx/permission-mode").then((r) => json<PermissionModeState>(r)),
+  setPermissionMode: (mode: PermissionModeState["mode"]) =>
+    fetch("/api/runyx/permission-mode", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ Mode: mode }),
+    }).then((r) => json<PermissionModeState>(r)),
   desktopStatus: () => fetch("/api/runyx/desktop/status").then((r) => json<DesktopStatus>(r)),
   stopDesktopControl: () =>
     fetch("/api/runyx/desktop/stop", { method: "POST" }).then((r) => {

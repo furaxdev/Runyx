@@ -111,6 +111,10 @@ type Manager struct {
 	ctrl      Controller
 	approvals *approval.Queue
 
+	// Modes, if set, lets the read-only permission mode refuse requests
+	// outright; no mode can ever approve one on its own.
+	Modes *approval.ModeStore
+
 	mu     sync.Mutex
 	active *session
 
@@ -153,6 +157,12 @@ func (m *Manager) RequestSession(ctx context.Context, owner Owner) (string, erro
 	m.mu.Unlock()
 	if busy {
 		return "", ErrBusy
+	}
+
+	if m.Modes != nil {
+		if allow, decided := m.Modes.Policy("desktop_control", false); decided && !allow {
+			return "", errors.New("desktop control is refused: this PC is in read-only permission mode")
+		}
 	}
 
 	label := SanitizeLabel(owner.DeviceName)
