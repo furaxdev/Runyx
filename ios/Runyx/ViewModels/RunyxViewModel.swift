@@ -27,6 +27,14 @@ final class RunyxViewModel {
     var isRecording = false
     var isTranscribing = false
 
+    /// Files picked from the "+" menu (camera, Photos, Files), already
+    /// converted to text by the daemon and waiting to ride along with
+    /// the next sent message -- same two-step flow (upload now, merge
+    /// into the message text at send time) as web/src/lib/Chat.svelte's
+    /// sendMessage.
+    var pendingAttachments: [AttachmentResult] = []
+    var isUploadingAttachment = false
+
     /// The paired PC's OS username, best-effort, for the Chat tab's
     /// greeting (see HomeGreetingView.swift). Empty until fetched, in
     /// which case the greeting just omits the name.
@@ -77,12 +85,44 @@ final class RunyxViewModel {
         firstName = (try? await client.whoami()) ?? ""
     }
 
-    /// Sends a user message (optionally pre-filled from a Share Sheet
-    /// extension) and streams the assistant's reply.
-    func send(_ text: String) {
-        guard let client, let model = selectedModel, !text.isEmpty else { return }
+    /// Uploads one picked file through the "+" menu and queues its
+    /// converted text as a pending attachment. Errors (no vision model
+    /// configured, an unsupported file type) surface as chatError
+    /// rather than silently dropping the attachment, since the user
+    /// otherwise has no sign anything happened.
+    func addAttachment(fileData: Data, fileName: String, mimeType: String) {
+        guard let client else { return }
+        isUploadingAttachment = true
+        Task {
+            do {
+                let result = try await client.uploadAttachment(fileData: fileData, fileName: fileName, mimeType: mimeType)
+                pendingAttachments.append(result)
+            } catch {
+                chatError = "\(fileName): \(error.localizedDescription)"
+            }
+            isUploadingAttachment = false
+        }
+    }
 
-        messages.append(UIMessage(role: "user", content: text))
+    func removeAttachment(_ attachment: AttachmentResult) {
+        pendingAttachments.removeAll { $0.id == attachment.id }
+    }
+
+    /// Sends a user message (optionally pre-filled from a Share Sheet
+    /// extension) and streams the assistant's reply. Any pending
+    /// attachments ride along, appended to the message text exactly as
+    /// web/src/lib/Chat.svelte's sendMessage does, so both clients send
+    /// the model the identical shape.
+    func send(_ text: String) {
+        guard let client, let model = selectedModel, !text.isEmpty || !pendingAttachments.isEmpty else { return }
+
+        var fullContent = text
+        for attachment in pendingAttachments {
+            fullContent += "\n\n[Attachment: \(attachment.fileName)]\n\(attachment.text)"
+        }
+        pendingAttachments = []
+
+        messages.append(UIMessage(role: "user", content: fullContent))
         isStreaming = true
         liveReply = ""
         chatError = nil

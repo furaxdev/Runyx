@@ -18,6 +18,23 @@ enum RunyxClientError: LocalizedError {
     }
 }
 
+/// What the daemon's /api/runyx/attachments endpoint hands back once a
+/// file (image, document, audio, video) has been converted to
+/// model-ready text -- same shape web/src/lib/api.ts's uploadAttachment
+/// reads, since it's the same JSON response.
+struct AttachmentResult: Codable, Identifiable {
+    var id: String { fileName }
+    let fileName: String
+    let kind: String
+    let text: String
+    let warnings: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case fileName = "file_name"
+        case kind, text, warnings
+    }
+}
+
 /// Minimal HTTP client for a paired Runyx daemon: chat (streaming via
 /// the OpenAI-compatible endpoint), the dashboard, and voice
 /// transcription. Mirrors android/.../RunyxClient.kt's shape and
@@ -139,5 +156,30 @@ final class RunyxClient {
             return ""
         }
         return obj["text"] as? String ?? ""
+    }
+
+    /// Uploads a file (photo, camera capture, or a document from
+    /// Files) for the "+" attachment menu, mirroring
+    /// web/src/lib/api.ts's uploadAttachment exactly -- same endpoint,
+    /// same multipart shape, same response. The daemon converts images
+    /// through its vision bridge and documents through its own
+    /// converters; the caller only ever sees back the resulting text.
+    func uploadAttachment(fileData: Data, fileName: String, mimeType: String) async throws -> AttachmentResult {
+        let boundary = "RunyxBoundary\(UUID().uuidString)"
+        var req = request("/api/runyx/attachments", method: "POST")
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+
+        var body = Data()
+        body.append("--\(boundary)\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(fileName)\"\r\n".data(using: .utf8)!)
+        body.append("Content-Type: \(mimeType)\r\n\r\n".data(using: .utf8)!)
+        body.append(fileData)
+        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+
+        let (data, response) = try await session.upload(for: req, from: body)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw RunyxClientError.badResponse(http.statusCode)
+        }
+        return try JSONDecoder().decode(AttachmentResult.self, from: data)
     }
 }

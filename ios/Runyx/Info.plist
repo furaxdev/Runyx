@@ -46,7 +46,7 @@
 	<string>Runyx connects to your paired PC over your local network.</string>
 
 	<key>NSCameraUsageDescription</key>
-	<string>Runyx scans the QR code your Runyx PC shows to pair with it -- the photo is only ever decoded on this phone, never uploaded.</string>
+	<string>Runyx uses the camera to scan your PC's pairing QR code, and to attach photos to a chat message.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Runyx records a short clip when you use push-to-talk, and sends it to your paired PC to be transcribed.</string>
 

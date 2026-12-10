@@ -1,4 +1,6 @@
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Main chat screen: text input, push-to-talk mic, and streamed
 /// replies. Mirrors android/.../ChatScreen.kt. Liquid Glass is used on
@@ -11,6 +13,9 @@ struct ChatView: View {
     @State private var input = ""
     @State private var voiceRecorder = VoiceRecorder()
     @FocusState private var inputFocused: Bool
+    @State private var showCamera = false
+    @State private var showFileImporter = false
+    @State private var photosPickerItem: PhotosPickerItem?
 
     private var leadingButtonIcon: String {
         if viewModel.isStreaming { return "stop.fill" }
@@ -64,56 +69,163 @@ struct ChatView: View {
             .background(RunyxColor.background)
             .navigationTitle(viewModel.selectedModel ?? "Runyx")
             .navigationBarTitleDisplayMode(.inline)
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraCaptureView { data in
+                    viewModel.addAttachment(fileData: data, fileName: "photo.jpg", mimeType: "image/jpeg")
+                }
+                .ignoresSafeArea()
+            }
+            .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item]) { result in
+                guard let url = try? result.get() else { return }
+                guard url.startAccessingSecurityScopedResource() else { return }
+                defer { url.stopAccessingSecurityScopedResource() }
+                guard let data = try? Data(contentsOf: url) else { return }
+                let mimeType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                viewModel.addAttachment(fileData: data, fileName: url.lastPathComponent, mimeType: mimeType)
+            }
+            .onChange(of: photosPickerItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        viewModel.addAttachment(fileData: data, fileName: "photo.jpg", mimeType: "image/jpeg")
+                    }
+                    photosPickerItem = nil
+                }
+            }
         }
     }
 
+    // Model picker, attachment chips, and the composer row (model / "+"
+    // / mic / send, all one box) -- matching the reference screenshot's
+    // layout rather than the composer and model picker living in
+    // separate places. No GlassEffectContainer wrapper -- see
+    // docs/DECISIONS.md's 2026-12-10 entry: nesting one inside a Tab's
+    // NavigationStack, alongside iOS 26's own floating glass tab bar,
+    // produced a real, reproducible duplicate-rendering bug (this
+    // composer and the tab bar both appearing a second time, unstyled,
+    // mid-screen). Each element below still renders real Liquid Glass
+    // on its own -- GlassEffectContainer's only job is letting multiple
+    // glass shapes visually merge into each other, not making glass
+    // render at all, so this is a cohesion trade-off, not a feature loss.
     private var composer: some View {
-        // No GlassEffectContainer wrapper here -- see docs/DECISIONS.md's
-        // 2026-12-10 entry: nesting one inside a Tab's NavigationStack,
-        // alongside iOS 26's own floating glass tab bar, produced a real,
-        // reproducible duplicate-rendering bug (this composer and the tab
-        // bar both appearing a second time, unstyled, mid-screen). Each
-        // element below still renders real Liquid Glass on its own --
-        // GlassEffectContainer's only job is letting multiple glass
-        // shapes visually merge into each other, not making glass render
-        // at all, so this is a cohesion trade-off, not a feature loss.
-        HStack(spacing: 10) {
-            Button {
-                if viewModel.isStreaming {
-                    viewModel.stopStreaming()
-                } else {
-                    toggleRecording()
+        VStack(alignment: .leading, spacing: 8) {
+            if !viewModel.pendingAttachments.isEmpty {
+                attachmentChips
+            }
+
+            HStack(spacing: 10) {
+                modelMenu
+
+                Menu {
+                    Button {
+                        showCamera = true
+                    } label: {
+                        Label("Appareil photo", systemImage: "camera")
+                    }
+                    PhotosPicker(selection: $photosPickerItem, matching: .images) {
+                        Label("Photos", systemImage: "photo.on.rectangle")
+                    }
+                    Button {
+                        showFileImporter = true
+                    } label: {
+                        Label("Fichiers", systemImage: "doc")
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(width: 36, height: 36)
                 }
-            } label: {
-                Image(systemName: leadingButtonIcon)
-                    .frame(width: 36, height: 36)
-            }
-            .buttonStyle(.glass)
-            .tint(viewModel.isRecording || viewModel.isStreaming ? RunyxColor.error : nil)
+                .buttonStyle(.glass)
+                .disabled(viewModel.isUploadingAttachment)
 
-            TextField(viewModel.isStreaming ? "(waiting for reply...)" : "Type a message...", text: $input, axis: .vertical)
-                .lineLimit(1...5)
-                .focused($inputFocused)
-                .disabled(viewModel.isTranscribing)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .glassEffect(in: .rect(cornerRadius: 20))
+                TextField(viewModel.isStreaming ? "(waiting for reply...)" : "Type a message...", text: $input, axis: .vertical)
+                    .lineLimit(1...5)
+                    .focused($inputFocused)
+                    .disabled(viewModel.isTranscribing)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .glassEffect(in: .rect(cornerRadius: 20))
 
-            Button {
-                let text = input
-                input = ""
-                viewModel.send(text)
-            } label: {
-                Image(systemName: "arrow.up")
-                    .frame(width: 36, height: 36)
+                Button {
+                    if viewModel.isStreaming {
+                        viewModel.stopStreaming()
+                    } else {
+                        toggleRecording()
+                    }
+                } label: {
+                    Image(systemName: leadingButtonIcon)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.glass)
+                .tint(viewModel.isRecording || viewModel.isStreaming ? RunyxColor.error : nil)
+
+                Button {
+                    let text = input
+                    input = ""
+                    viewModel.send(text)
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(RunyxColor.accent)
+                .disabled((input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && viewModel.pendingAttachments.isEmpty) || viewModel.isStreaming)
             }
-            .buttonStyle(.glassProminent)
-            .tint(RunyxColor.accent)
-            .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isStreaming)
         }
         .padding(10)
         .padding(.horizontal, 10)
         .padding(.bottom, 8)
+    }
+
+    /// Compact model-switcher, folded into the composer row per the
+    /// reference screenshot rather than living only in the Models tab.
+    private var modelMenu: some View {
+        Menu {
+            ForEach(viewModel.availableModels, id: \.self) { name in
+                Button {
+                    viewModel.selectedModel = name
+                } label: {
+                    if name == viewModel.selectedModel {
+                        Label(name, systemImage: "checkmark")
+                    } else {
+                        Text(name)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "cpu")
+                .frame(width: 36, height: 36)
+        }
+        .buttonStyle(.glass)
+        .disabled(viewModel.availableModels.isEmpty)
+    }
+
+    /// One removable chip per pending attachment, above the composer --
+    /// same "show exactly what the model will receive" transparency as
+    /// web/src/lib/Composer.svelte's chips.
+    private var attachmentChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(viewModel.pendingAttachments) { attachment in
+                    HStack(spacing: 4) {
+                        Text(attachment.fileName)
+                            .font(.caption)
+                            .lineLimit(1)
+                        Button {
+                            viewModel.removeAttachment(attachment)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .glassEffect(in: .rect(cornerRadius: 14))
+                }
+                if viewModel.isUploadingAttachment {
+                    ProgressView().controlSize(.small)
+                }
+            }
+        }
     }
 
     private func scrollToEnd(_ proxy: ScrollViewProxy) {

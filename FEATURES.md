@@ -66,7 +66,14 @@ verify on real hardware.
       (`GET /api/runyx/whoami`, same as web's Home.svelte) with
       shortcut prompts before the first message, Models lists and
       picks the paired PC's installed models (closing a prior parity
-      gap), Settings holds Disconnect and app info. Written in this
+      gap), Settings holds Disconnect and app info. The composer
+      itself puts the model picker, a "+" attachment menu (camera,
+      Photos, Files — all three upload through the existing
+      `POST /api/runyx/attachments` endpoint from item 17/31, shown as
+      removable chips, merged into the sent message exactly as
+      `web/src/lib/Chat.svelte` does), the mic, and send in one row,
+      matching the reference Claude-app composer layout (see
+      docs/DECISIONS.md's 2026-12-10 entry). Written in this
       Linux sandbox with no Mac/Xcode
       available, so its verification is entirely
       `.github/workflows/ci.yml`'s `ios` job on a real `macos-26`

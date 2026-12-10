@@ -1997,3 +1997,31 @@ the test actually reaches the sentinel. This should be the real fix;
 the previous four were each solving a real problem they found
 (duplicate rendering, Home Screen capture, a too-strict device
 family), just not this last one.
+
+## 2026-12-10 — Composer redesign: model picker, "+" attachment menu, mic, and send in one box
+
+Requested directly: put the model switcher, a "+" attachment menu, the
+voice/mic button, and send all in the same composer box (matching the
+reference Claude-app screenshot's layout), instead of the model picker
+living only in the separate Models tab.
+
+The "+" menu offers "Appareil photo" (camera, via a new
+`CameraCaptureView` wrapping `UIImagePickerController` -- SwiftUI has
+no native camera-capture view), "Photos" (`PhotosPicker`, no new
+Info.plist permission needed since it runs out-of-process), and
+"Fichiers" (`.fileImporter`). The reference screenshot's "Connecteurs"
+and "Autorisation" items are Claude Code's own MCP-connector and
+permission-mode settings -- they don't correspond to anything in
+Runyx's actual feature set, so they're left out rather than added as
+dead UI.
+
+Each picked file uploads through the daemon's existing
+`POST /api/runyx/attachments` endpoint (already built for the web UI's
+item 17 "universal attachments" + item 31 vision bridge -- images are
+described by the vision model into text, documents are converted by
+their own converters) and shows as a removable chip above the
+composer. On send, each pending attachment's text is appended to the
+message exactly as `web/src/lib/Chat.svelte`'s `sendMessage` does
+(`\n\n[Attachment: name]\ntext`), so both clients produce the model the
+identical input shape. No new backend work was needed: the endpoint
+already existed and already does real image analysis, not a stub.
