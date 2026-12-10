@@ -47,6 +47,14 @@ var textExtensions = map[string]bool{
 // in internal/voice integration); File handles everything that's pure
 // Go: text/code, PDF, DOCX/XLSX/PPTX, and archive listings.
 func File(path string) (Result, error) {
+	res, err := convertFile(path)
+	if err != nil {
+		return res, err
+	}
+	return capResult(res), nil
+}
+
+func convertFile(path string) (Result, error) {
 	ext := strings.ToLower(filepath.Ext(path))
 	name := filepath.Base(path)
 
@@ -98,7 +106,12 @@ func NeedsTranscription(err error) bool {
 }
 
 func convertText(path, name string) (Result, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return Result{}, fmt.Errorf("read %s: %w", name, err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, MaxOutputBytes+1))
 	if err != nil {
 		return Result{}, fmt.Errorf("read %s: %w", name, err)
 	}
@@ -110,9 +123,9 @@ func convertText(path, name string) (Result, error) {
 	return Result{FileName: name, Kind: kind, Text: string(data)}, nil
 }
 
-// convertArchive lists a zip's contents and inlines any text/code member
+// convertArchive lists a zip's contents and inlines text/code member
 // files (keeping the archive's folder structure as Markdown headings),
-// skipping binaries.
+// skipping binaries, within maxArchiveMembers/maxArchiveInlineBytes.
 func convertArchive(path, name string) (Result, error) {
 	r, err := zip.OpenReader(path)
 	if err != nil {
@@ -120,47 +133,60 @@ func convertArchive(path, name string) (Result, error) {
 	}
 	defer r.Close()
 
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Archive: %s\n\n", name)
+	b := newTextBuilder(MaxOutputBytes)
+	fmt.Fprintf(b, "# Archive: %s\n\n", name)
 
 	names := make([]string, 0, len(r.File))
 	for _, f := range r.File {
 		names = append(names, f.Name)
 	}
 	sort.Strings(names)
-	fmt.Fprintf(&b, "## Contents (%d files)\n\n", len(names))
-	for _, n := range names {
-		fmt.Fprintf(&b, "- %s\n", n)
+	fmt.Fprintf(b, "## Contents (%d files)\n\n", len(names))
+	for i, n := range names {
+		if i == maxArchiveListed {
+			fmt.Fprintf(b, "- … and %d more\n", len(names)-i)
+			break
+		}
+		fmt.Fprintf(b, "- %s\n", n)
 	}
 
 	var warnings []string
-	const maxInlinedPerFile = 50_000 // characters
+	truncated := false
+	inlined, inlinedBytes := 0, 0
 	for _, f := range r.File {
-		if f.FileInfo().IsDir() {
+		if f.FileInfo().IsDir() || !textExtensions[strings.ToLower(filepath.Ext(f.Name))] {
 			continue
 		}
-		ext := strings.ToLower(filepath.Ext(f.Name))
-		if !textExtensions[ext] {
-			continue
+		if inlined >= maxArchiveMembers || inlinedBytes >= maxArchiveInlineBytes || b.Full() {
+			truncated = true
+			break
 		}
+		limit := min(maxArchiveInlinePerFile, maxArchiveInlineBytes-inlinedBytes)
 		rc, err := f.Open()
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("could not read %s: %v", f.Name, err))
 			continue
 		}
-		content, err := io.ReadAll(io.LimitReader(rc, maxInlinedPerFile+1))
+		content, err := io.ReadAll(io.LimitReader(rc, int64(limit)+1))
 		rc.Close()
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("could not read %s: %v", f.Name, err))
 			continue
 		}
 		truncatedNote := ""
-		if len(content) > maxInlinedPerFile {
-			content = content[:maxInlinedPerFile]
+		if len(content) > limit {
+			content = content[:limit]
 			truncatedNote = " (truncated)"
 		}
-		fmt.Fprintf(&b, "\n### %s%s\n\n```\n%s\n```\n", f.Name, truncatedNote, string(content))
+		inlined++
+		inlinedBytes += len(content)
+		fmt.Fprintf(b, "\n### %s%s\n\n```\n", f.Name, truncatedNote)
+		b.Write(content)
+		b.WriteString("\n```\n")
+	}
+	if truncated {
+		fmt.Fprintf(b, "\n_(remaining files not inlined: limit of %d files / %d MiB reached)_\n", maxArchiveMembers, maxArchiveInlineBytes>>20)
 	}
 
-	return Result{FileName: name, Kind: "archive", Text: b.String(), Warnings: warnings}, nil
+	return Result{FileName: name, Kind: "archive", Text: b.String(), Truncated: truncated || b.Full(), Warnings: warnings}, nil
 }
