@@ -538,8 +538,16 @@ jobs:
             -only-testing:RunyxUITests/PairingFlowUITests/testPairWithRealRunyxServe &
           test_pid=$!
 
+          # 180s (90*2s) wasn't the real test's own runtime (it passes
+          # in ~40-65s once started) -- it was `xcodebuild`'s own
+          # build-for-testing + install + launch time, which on a real
+          # run after a project.yml change (invalidated derived-data
+          # caches) took over 8 minutes before "Test Suite ... started"
+          # ever printed, let alone finished. The loop below gave up
+          # long before the sentinel could possibly appear. 20 minutes
+          # (240*5s) gives real margin over that.
           sentinel_seen=0
-          for i in $(seq 1 90); do
+          for i in $(seq 1 600); do
             if [ -f /tmp/runyx_ui_test_ready ]; then
               echo "UI test signaled ready; capturing the real framebuffer"
               xcrun simctl io "$SIM_UDID" screenshot /tmp/runyx-paired-chat-screenshot.png
@@ -549,7 +557,7 @@ jobs:
             sleep 2
           done
           if [ "$sentinel_seen" = "0" ]; then
-            echo "::warning::the UI test's sentinel file never appeared within 180s -- see if the test itself still passes below"
+            echo "::warning::the UI test's sentinel file never appeared within 20 minutes -- see if the test itself still passes below"
           fi
 
           wait "$test_pid"

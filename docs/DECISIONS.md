@@ -1976,3 +1976,24 @@ fail with a real, visible error message instead of silently
 continuing. Also added an explicit `::warning::` in the CI script if
 the sentinel still never appears, so a future run says so plainly
 instead of just quietly producing no screenshot artifact.
+
+## 2026-12-10 — Found it: the 180s polling window was timing out `xcodebuild`'s build, not the test
+
+That new `::warning::` immediately explained everything: it fired at
+08:38:15, a full four minutes before `Test Suite 'PairingFlowUITests'
+started` even printed (08:42:38) — and the test then passed cleanly in
+~63s once it actually got going. The 90×2s (180s) polling window was
+never timing out the *test*; `xcodebuild test`'s own
+build-for-testing + install + launch took longer than that, especially
+right after a `project.yml` change (the iPhone-only restriction)
+invalidated derived-data caches, pushing total time-to-"test started"
+past 8 minutes. The sentinel write itself was fine all along — nothing
+was actually silently failing.
+
+Fixed by widening the window to 600×2s (20 minutes), comfortably
+covering a cold build, while keeping the fine 2s polling granularity
+so a fast run (warm cache) still gets caught almost immediately once
+the test actually reaches the sentinel. This should be the real fix;
+the previous four were each solving a real problem they found
+(duplicate rendering, Home Screen capture, a too-strict device
+family), just not this last one.
