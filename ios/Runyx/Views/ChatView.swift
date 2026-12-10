@@ -68,43 +68,50 @@ struct ChatView: View {
     }
 
     private var composer: some View {
-        GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 10) {
-                Button {
-                    if viewModel.isStreaming {
-                        viewModel.stopStreaming()
-                    } else {
-                        toggleRecording()
-                    }
-                } label: {
-                    Image(systemName: leadingButtonIcon)
-                        .frame(width: 36, height: 36)
+        // No GlassEffectContainer wrapper here -- see docs/DECISIONS.md's
+        // 2026-12-10 entry: nesting one inside a Tab's NavigationStack,
+        // alongside iOS 26's own floating glass tab bar, produced a real,
+        // reproducible duplicate-rendering bug (this composer and the tab
+        // bar both appearing a second time, unstyled, mid-screen). Each
+        // element below still renders real Liquid Glass on its own --
+        // GlassEffectContainer's only job is letting multiple glass
+        // shapes visually merge into each other, not making glass render
+        // at all, so this is a cohesion trade-off, not a feature loss.
+        HStack(spacing: 10) {
+            Button {
+                if viewModel.isStreaming {
+                    viewModel.stopStreaming()
+                } else {
+                    toggleRecording()
                 }
-                .buttonStyle(.glass)
-                .tint(viewModel.isRecording || viewModel.isStreaming ? RunyxColor.error : nil)
-
-                TextField(viewModel.isStreaming ? "(waiting for reply...)" : "Type a message...", text: $input, axis: .vertical)
-                    .lineLimit(1...5)
-                    .focused($inputFocused)
-                    .disabled(viewModel.isTranscribing)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .glassEffect(in: .rect(cornerRadius: 20))
-
-                Button {
-                    let text = input
-                    input = ""
-                    viewModel.send(text)
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .frame(width: 36, height: 36)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(RunyxColor.accent)
-                .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isStreaming)
+            } label: {
+                Image(systemName: leadingButtonIcon)
+                    .frame(width: 36, height: 36)
             }
-            .padding(10)
+            .buttonStyle(.glass)
+            .tint(viewModel.isRecording || viewModel.isStreaming ? RunyxColor.error : nil)
+
+            TextField(viewModel.isStreaming ? "(waiting for reply...)" : "Type a message...", text: $input, axis: .vertical)
+                .lineLimit(1...5)
+                .focused($inputFocused)
+                .disabled(viewModel.isTranscribing)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .glassEffect(in: .rect(cornerRadius: 20))
+
+            Button {
+                let text = input
+                input = ""
+                viewModel.send(text)
+            } label: {
+                Image(systemName: "arrow.up")
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(RunyxColor.accent)
+            .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isStreaming)
         }
+        .padding(10)
         .padding(.horizontal, 10)
         .padding(.bottom, 8)
     }

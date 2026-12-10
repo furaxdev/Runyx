@@ -1829,3 +1829,33 @@ settle delay in place, that would actually point at a real structural
 bug worth digging into properly (at that point, from a real Mac, since
 this sandbox has no interactive debugger to inspect the live view
 hierarchy with).
+
+## 2026-12-10 — The settle delay didn't fix it: real, reproducible duplicate rendering
+
+It showed up again, identically, with the 1s settle delay in place —
+ruling out the "caught mid-animation" theory. The duplicate content
+(an unstyled copy of the composer and the Chat/Models/Settings tab
+icons) appeared at the same fixed position across two separate test
+runs regardless of what was below it in the real content (a bare
+"Good morning" the first time, "Good morning, Anka" the second,
+neither shifting the duplicate's position) — a stable, structural
+rendering bug, not a one-off timing or compositing glitch.
+
+Best lead, without an interactive debugger (no Mac here) to confirm
+directly: `ChatView`'s `composer` was wrapped in a
+`GlassEffectContainer`, nested inside a `Tab`'s own `NavigationStack`,
+sitting directly adjacent to iOS 26's own floating glass tab bar --
+which almost certainly manages its own glass-sampling backdrop
+container internally. Two glass-container backdrop layers this close
+in the hierarchy, one explicit (ours) and one implicit (the system's
+tab bar), is a plausible explanation for a duplicated, unstyled
+backdrop-sampling copy of nearby content rendering somewhere it
+shouldn't. Removed the explicit `GlassEffectContainer` wrapper from
+`composer`, keeping each element's own `.buttonStyle(.glass
+/.glassProminent)`/`.glassEffect()` modifier (those still render real
+Liquid Glass on their own -- `GlassEffectContainer`'s only job is
+letting multiple glass shapes visually merge into each other, not
+making glass render at all, so this is a cohesion trade-off, not a
+feature loss). Genuinely not certain this is the actual root cause
+without being able to inspect the live view hierarchy -- the next
+Simulator screenshot is the real test, not this reasoning.
