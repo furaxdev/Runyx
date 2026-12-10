@@ -127,7 +127,7 @@ func TestRoutinesToggleOnRejectsBadCron(t *testing.T) {
 	// re-enable of a validly-created routine succeeds.
 	mux, _ := newRoutinesTestMux(t, &Server{})
 	rec := doJSON(t, mux, "POST", "/api/runyx/routines", map[string]string{
-		"Name": "Test", "CronExpr": "* * * * *", "Prompt": "hi", "Model": "m",
+		"Name": "Test", "CronExpr": "*/5 * * * *", "Prompt": "hi", "Model": "m",
 	})
 	var created routines.Routine
 	json.Unmarshal(rec.Body.Bytes(), &created)
@@ -202,5 +202,45 @@ func TestRoutinesRunNow404sForUnknownRoutine(t *testing.T) {
 	rec := doJSON(t, mux, "POST", "/api/runyx/routines/does-not-exist/run-now", nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("run-now for an unknown routine: status %d, want 404", rec.Code)
+	}
+}
+
+func TestRoutinesCreateRejectsTooFrequentSchedules(t *testing.T) {
+	mux, _ := newRoutinesTestMux(t, &Server{})
+	for _, expr := range []string{"@every 1s", "* * * * *", "*/1 * * * * *", "0,2 * * * *"} {
+		rec := doJSON(t, mux, "POST", "/api/runyx/routines", map[string]string{
+			"Name": "Spam", "CronExpr": expr, "Prompt": "hi", "Model": "m",
+		})
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("create with %q: status %d, want 400", expr, rec.Code)
+		}
+	}
+}
+
+func TestRoutinesScheduleRejectsStoredTooFrequentSchedule(t *testing.T) {
+	_, extras := newRoutinesTestMux(t, &Server{})
+	if err := extras.Schedule(routines.Routine{ID: "x", Name: "old", CronExpr: "@every 1s"}); err == nil {
+		t.Error("Schedule accepted @every 1s")
+	}
+}
+
+func TestRoutinesRunNowRefusesOverlappingRun(t *testing.T) {
+	mux, extras := newRoutinesTestMux(t, &Server{})
+	rec := doJSON(t, mux, "POST", "/api/runyx/routines", map[string]string{
+		"Name": "Test", "CronExpr": "0 8 * * *", "Prompt": "hi", "Model": "m",
+	})
+	var created routines.Routine
+	json.Unmarshal(rec.Body.Bytes(), &created)
+
+	if !extras.tryStart(created.ID) {
+		t.Fatal("tryStart on an idle routine returned false")
+	}
+	rec = doJSON(t, mux, "POST", "/api/runyx/routines/"+created.ID+"/run-now", nil)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("run-now while running: status %d, want 409", rec.Code)
+	}
+	extras.run(created) // must return immediately without recording a run
+	if runs, _ := extras.Store.ListRuns(created.ID, 0); len(runs) != 0 {
+		t.Errorf("an overlapping run was recorded: %+v", runs)
 	}
 }

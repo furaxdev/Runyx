@@ -37,7 +37,7 @@ func TestCreateAndList(t *testing.T) {
 
 func TestGet(t *testing.T) {
 	s := newTestStore(t)
-	created, err := s.Create("Test", "* * * * *", "prompt", "model")
+	created, err := s.Create("Test", "*/5 * * * *", "prompt", "model")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestGet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if got.Prompt != "prompt" || got.Model != "model" || got.CronExpr != "* * * * *" {
+	if got.Prompt != "prompt" || got.Model != "model" || got.CronExpr != "*/5 * * * *" {
 		t.Errorf("Get = %+v, want matching Create input", got)
 	}
 
@@ -57,7 +57,7 @@ func TestGet(t *testing.T) {
 
 func TestSetEnabled(t *testing.T) {
 	s := newTestStore(t)
-	r, _ := s.Create("Test", "* * * * *", "prompt", "model")
+	r, _ := s.Create("Test", "*/5 * * * *", "prompt", "model")
 
 	if err := s.SetEnabled(r.ID, false); err != nil {
 		t.Fatalf("SetEnabled(false): %v", err)
@@ -78,7 +78,7 @@ func TestSetEnabled(t *testing.T) {
 
 func TestDelete(t *testing.T) {
 	s := newTestStore(t)
-	r, _ := s.Create("Test", "* * * * *", "prompt", "model")
+	r, _ := s.Create("Test", "*/5 * * * *", "prompt", "model")
 
 	if err := s.Delete(r.ID); err != nil {
 		t.Fatalf("Delete: %v", err)
@@ -94,7 +94,7 @@ func TestDelete(t *testing.T) {
 
 func TestDeleteCascadesRuns(t *testing.T) {
 	s := newTestStore(t)
-	r, _ := s.Create("Test", "* * * * *", "prompt", "model")
+	r, _ := s.Create("Test", "*/5 * * * *", "prompt", "model")
 	if err := s.RecordRun(Run{ID: "run-1", RoutineID: r.ID, StartedAt: time.Now(), FinishedAt: time.Now(), Output: "hi"}); err != nil {
 		t.Fatalf("RecordRun: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestDeleteCascadesRuns(t *testing.T) {
 
 func TestRecordAndListRuns(t *testing.T) {
 	s := newTestStore(t)
-	r, _ := s.Create("Test", "* * * * *", "prompt", "model")
+	r, _ := s.Create("Test", "*/5 * * * *", "prompt", "model")
 
 	start := time.Now().UTC().Truncate(time.Second)
 	run1 := Run{ID: "run-1", RoutineID: r.ID, StartedAt: start, FinishedAt: start.Add(time.Second), Output: "first"}
@@ -143,7 +143,7 @@ func TestRecordAndListRuns(t *testing.T) {
 
 func TestRecordRunError(t *testing.T) {
 	s := newTestStore(t)
-	r, _ := s.Create("Test", "* * * * *", "prompt", "model")
+	r, _ := s.Create("Test", "*/5 * * * *", "prompt", "model")
 
 	now := time.Now().UTC()
 	if err := s.RecordRun(Run{ID: "run-err", RoutineID: r.ID, StartedAt: now, FinishedAt: now, Error: "model not loaded"}); err != nil {
@@ -157,7 +157,7 @@ func TestRecordRunError(t *testing.T) {
 
 func TestListRunsLimit(t *testing.T) {
 	s := newTestStore(t)
-	r, _ := s.Create("Test", "* * * * *", "prompt", "model")
+	r, _ := s.Create("Test", "*/5 * * * *", "prompt", "model")
 	base := time.Now().UTC()
 	for i := 0; i < 5; i++ {
 		t := base.Add(time.Duration(i) * time.Minute)
@@ -171,5 +171,27 @@ func TestListRunsLimit(t *testing.T) {
 	}
 	if len(runs) != 2 {
 		t.Fatalf("ListRuns with limit=2 returned %d runs", len(runs))
+	}
+}
+
+func TestValidateCron(t *testing.T) {
+	ok := []string{"0 8 * * *", "*/5 * * * *", "0,30 * * * 1-5", "0 0 1 1 *"}
+	for _, e := range ok {
+		if err := ValidateCron(e); err != nil {
+			t.Errorf("ValidateCron(%q) = %v, want nil", e, err)
+		}
+	}
+	bad := []string{
+		"@every 1s", "@every 10m", "@hourly", "* * * * * *", "*/10 * * * * *",
+		"* * * * *", "*/4 * * * *", "0,1 * * * *", "0-4 3 * * *", "0 0 30 2 *", "not a cron", "",
+	}
+	for _, e := range bad {
+		if err := ValidateCron(e); err == nil {
+			t.Errorf("ValidateCron(%q) = nil, want an error", e)
+		}
+	}
+	s := newTestStore(t)
+	if _, err := s.Create("Spam", "@every 1s", "p", "m"); err == nil {
+		t.Error("Store.Create accepted @every 1s")
 	}
 }
