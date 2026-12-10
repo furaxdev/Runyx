@@ -177,6 +177,11 @@ posture as the shell agent above.
 
 Linux's screen capture/input (`internal/desktopcontrol`) needs a real
 X11 `$DISPLAY` (no Wayland support — see its package doc comment).
+macOS needs two system permissions granted to Runyx once, in System
+Settings > Privacy & Security: **Screen Recording** (capture, via
+ScreenCaptureKit, macOS 14+) and **Accessibility** (mouse/keyboard
+input) — the OS itself refuses both otherwise, independently of
+Runyx's own approval step.
 Windows and macOS backends are implemented against each platform's real
 API but weren't run against a real display anywhere this was built —
 see docs/BLOCKED.md.

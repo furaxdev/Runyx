@@ -2,7 +2,7 @@
 
 package desktopcontrol
 
-// cgo + Quartz/Core Graphics (CGEvent*, CGDisplayCreateImage) --
+// cgo + Quartz/Core Graphics (CGEvent*) + ScreenCaptureKit --
 // macOS has no pure-Go syscall equivalent for these, unlike Windows'
 // GDI/user32 calls, so this only builds where cgo is enabled: the
 // native darwin-release job (a real macos-26 runner), not the
@@ -23,9 +23,12 @@ import (
 )
 
 /*
-#cgo LDFLAGS: -framework ApplicationServices -framework ImageIO -framework CoreFoundation
+#cgo CFLAGS: -x objective-c -fobjc-arc
+#cgo LDFLAGS: -framework ApplicationServices -framework ImageIO -framework CoreFoundation -framework Foundation -framework ScreenCaptureKit
 
-#include <ApplicationServices/ApplicationServices.h>
+#import <ApplicationServices/ApplicationServices.h>
+#import <Foundation/Foundation.h>
+#import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <stdlib.h>
 
 typedef struct {
@@ -33,9 +36,51 @@ typedef struct {
 	size_t  length;
 } runyx_png_result;
 
+// CGDisplayCreateImage is obsoleted (a hard compile error, not just a
+// deprecation warning) in the macOS 15+ SDK, so capture goes through
+// ScreenCaptureKit's one-shot SCScreenshotManager (macOS 14+) instead,
+// made synchronous with a semaphore since the Go side wants a plain
+// blocking call. Needs the Screen Recording permission (System
+// Settings > Privacy & Security); without it the completion handler
+// reports an error and this returns NULL.
+static CGImageRef runyx_capture_main_display(void) {
+	if (@available(macOS 14.0, *)) {
+		__block CGImageRef captured = NULL;
+		dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+		[SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *error) {
+			if (error != nil || content.displays.count == 0) {
+				dispatch_semaphore_signal(sem);
+				return;
+			}
+			SCDisplay *display = content.displays.firstObject;
+			for (SCDisplay *d in content.displays) {
+				if (d.displayID == CGMainDisplayID()) {
+					display = d;
+					break;
+				}
+			}
+			SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
+			SCStreamConfiguration *config = [[SCStreamConfiguration alloc] init];
+			config.width = display.width;
+			config.height = display.height;
+			[SCScreenshotManager captureImageWithFilter:filter configuration:config completionHandler:^(CGImageRef image, NSError *captureError) {
+				if (image != NULL && captureError == nil) {
+					captured = CGImageRetain(image);
+				}
+				dispatch_semaphore_signal(sem);
+			}];
+		}];
+		if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) != 0) {
+			return NULL;
+		}
+		return captured;
+	}
+	return NULL;
+}
+
 static runyx_png_result runyx_capture_screen_png(void) {
 	runyx_png_result result = {NULL, 0};
-	CGImageRef image = CGDisplayCreateImage(CGMainDisplayID());
+	CGImageRef image = runyx_capture_main_display();
 	if (!image) {
 		return result;
 	}
@@ -137,7 +182,7 @@ func newPlatformController() (Controller, error) {
 func (darwinController) Screenshot() ([]byte, error) {
 	result := C.runyx_capture_screen_png()
 	if result.data == nil {
-		return nil, errors.New("CGDisplayCreateImage/CGImageDestination failed to capture the screen")
+		return nil, errors.New("ScreenCaptureKit could not capture the screen (is Screen Recording allowed for Runyx in System Settings > Privacy & Security?)")
 	}
 	defer C.free(result.data)
 	return C.GoBytes(result.data, C.int(result.length)), nil
