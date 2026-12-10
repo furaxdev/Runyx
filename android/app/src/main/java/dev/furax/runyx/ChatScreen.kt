@@ -49,11 +49,9 @@ fun ChatScreen(viewModel: RunyxViewModel, prefillText: String?) {
         if (granted) startRecording(viewModel, recorder)
     }
 
+    // Shared text only pre-fills the input; the user must tap Send (any app can share to us).
     LaunchedEffect(prefillText) {
-        if (!prefillText.isNullOrBlank()) {
-            viewModel.send(prefillText)
-            input = ""
-        }
+        if (!prefillText.isNullOrBlank()) input = prefillText
     }
 
     // Keep the transcript pinned to the newest message/streaming token,
