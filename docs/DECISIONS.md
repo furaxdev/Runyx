@@ -1748,3 +1748,53 @@ above), `RunyxUITests` never got either an `INFOPLIST_FILE` or
 so `GENERATE_INFOPLIST_FILE: YES` (Xcode's own recommended default for
 a plain test bundle) is the right fix, not writing a second static
 plist for a target that needs none of its contents.
+
+## 2026-12-10 — iOS gets a real tab bar (Chat/Models/Settings), not just a single chat screen
+
+Furax asked, after seeing the paired-chat screenshot, for the app to
+stop being a single bare chat screen — pointed at the real Claude iOS
+app's layout specifically (a centered greeting + shortcuts, a pill
+composer, a bottom tab bar) as the shape to aim for. Design choices,
+and why this isn't inventing new product surface so much as finally
+giving iOS what `web/` already has:
+
+- **Three tabs — Chat, Models, Settings — mirroring
+  `web/src/lib/Sidebar.svelte`'s own Chat/Models/Agent tabs**, with
+  Settings standing in for web's "Agent" tab rather than copying it
+  one-for-one. The shell agent (item 21) has no interactive approval
+  UI on *any* client yet — `runyx serve` fails closed on every proposed
+  command without one (see the B5 entry in FEATURES.md) — so an Agent
+  tab on iOS would have nothing real to drive; Settings (pairing
+  status, Disconnect, app version) is useful today, an Agent tab
+  wired to nothing would not be.
+- **The Chat tab's greeting (`Views/HomeGreetingView.swift`) is the
+  same pattern as `web/src/lib/Home.svelte`, not a new one invented for
+  iOS**: the same `GET /api/runyx/whoami` endpoint (added a
+  `RunyxClient.whoami()` call for it), the same time-of-day text
+  ("Good morning"/afternoon/evening), the same shape of shortcut
+  pills that pre-fill the composer. It replaces the message list only
+  before the first message of a session — Liquid Glass stays confined
+  to the control layer (the shortcut pills use `.buttonStyle(.glass)`,
+  same as the composer), per this project's existing Liquid Glass
+  placement rule (2026-12-06 entry above).
+- **iOS 26's `TabView` (the `Tab(_:systemImage:)` view-builder form, not
+  the older `.tabItem` modifier) renders a floating glass bar
+  automatically** — no manual styling needed to get the same kind of
+  bottom bar the real Claude app shows; it's the platform's own default
+  for this exact layout on iOS 26.
+- **`ModelsView` closes a real, previously-documented gap** (iOS
+  README's own "What's not implemented" list used to call out: the
+  view model already loaded `availableModels`, nothing let the user
+  pick a non-default one) rather than being new scope invented for this
+  redesign.
+- **`SettingsView` just relocates what already existed** (the
+  Disconnect button, previously a lone toolbar item on ChatView) plus
+  the paired PC's address and the app's own version
+  (`CFBundleShortVersionString`, read from `Bundle.main` rather than
+  hardcoded, so it can't drift from `project.yml`'s
+  `MARKETING_VERSION`).
+
+Unverified like the rest of this app's UI code: no Mac, no Xcode here
+to run it interactively. The next CI push's Simulator screenshot step
+(see the 2026-12-09 "Simulator-screenshot" entry above) is the first
+real look at how this actually renders.

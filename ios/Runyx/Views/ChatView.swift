@@ -21,26 +21,33 @@ struct ChatView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            ForEach(viewModel.messages) { message in
-                                MessageBubble(role: message.role, text: message.content)
-                                    .id(message.id)
-                            }
-                            if viewModel.isStreaming {
-                                if viewModel.liveReply.isEmpty {
-                                    TypingIndicator()
-                                } else {
-                                    MessageBubble(role: "assistant", text: viewModel.liveReply, streaming: true)
-                                        .id("live-reply")
+                if viewModel.messages.isEmpty && !viewModel.isStreaming {
+                    HomeGreetingView(firstName: viewModel.firstName) { prompt in
+                        input = prompt
+                        inputFocused = true
+                    }
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 10) {
+                                ForEach(viewModel.messages) { message in
+                                    MessageBubble(role: message.role, text: message.content)
+                                        .id(message.id)
+                                }
+                                if viewModel.isStreaming {
+                                    if viewModel.liveReply.isEmpty {
+                                        TypingIndicator()
+                                    } else {
+                                        MessageBubble(role: "assistant", text: viewModel.liveReply, streaming: true)
+                                            .id("live-reply")
+                                    }
                                 }
                             }
+                            .padding(12)
                         }
-                        .padding(12)
+                        .onChange(of: viewModel.messages.count) { _, _ in scrollToEnd(proxy) }
+                        .onChange(of: viewModel.liveReply) { _, _ in scrollToEnd(proxy) }
                     }
-                    .onChange(of: viewModel.messages.count) { _, _ in scrollToEnd(proxy) }
-                    .onChange(of: viewModel.liveReply) { _, _ in scrollToEnd(proxy) }
                 }
 
                 if let error = viewModel.chatError {
@@ -57,11 +64,6 @@ struct ChatView: View {
             .background(RunyxColor.background)
             .navigationTitle(viewModel.selectedModel ?? "Runyx")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Disconnect", role: .destructive) { viewModel.unpair() }
-                }
-            }
         }
     }
 

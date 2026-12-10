@@ -27,6 +27,11 @@ final class RunyxViewModel {
     var isRecording = false
     var isTranscribing = false
 
+    /// The paired PC's OS username, best-effort, for the Chat tab's
+    /// greeting (see HomeGreetingView.swift). Empty until fetched, in
+    /// which case the greeting just omits the name.
+    var firstName: String = ""
+
     private let store = PairingStore()
     private var client: RunyxClient?
     private var streamTask: Task<Void, Never>?
@@ -67,6 +72,9 @@ final class RunyxViewModel {
         } catch {
             chatError = "Could not reach the paired PC: \(error.localizedDescription)"
         }
+        // Best-effort: a missing/failed whoami just means an anonymous
+        // greeting, never worth surfacing as a chatError.
+        firstName = (try? await client.whoami()) ?? ""
     }
 
     /// Sends a user message (optionally pre-filled from a Share Sheet

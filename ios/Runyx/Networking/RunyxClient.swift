@@ -103,6 +103,20 @@ final class RunyxClient {
         return items.compactMap { $0["id"] as? String }
     }
 
+    /// Fetches the paired PC's OS username (best-effort first name),
+    /// for the Chat tab's time-of-day greeting -- same endpoint and
+    /// same purpose as web/src/lib/Home.svelte's `api.whoami()`.
+    func whoami() async throws -> String {
+        let (data, response) = try await session.data(for: request("/api/runyx/whoami", method: "GET"))
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw RunyxClientError.badResponse(http.statusCode)
+        }
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ""
+        }
+        return obj["first_name"] as? String ?? ""
+    }
+
     /// Uploads a recorded audio clip for transcription (push-to-talk),
     /// mirroring android/.../VoiceRecorder.kt's multipart upload.
     func transcribe(audioFileURL: URL) async throws -> String {

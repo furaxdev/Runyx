@@ -132,12 +132,26 @@ it can be done from this sandbox:
   divergence from Android, which instead takes a single photo and
   decodes it with zxing -- live scanning is the better-fitting,
   native-feeling UX on iOS, where VisionKit already provides it.
-- `Views/PairingView.swift`, `Views/ChatView.swift` -- the two screens,
-  with Liquid Glass used on the control layer (the composer bar and its
-  buttons, the pairing screen's text field and error banner) rather
-  than on every message bubble, matching Apple's own guidance that
-  glass belongs on controls/navigation floating above content, not as a
-  content treatment.
+- `Views/PairingView.swift`, with Liquid Glass used on the control
+  layer (the composer bar and its buttons, the pairing screen's text
+  field and error banner) rather than on every message bubble, matching
+  Apple's own guidance that glass belongs on controls/navigation
+  floating above content, not as a content treatment.
+- `Views/RootTabView.swift` -- once paired, a three-tab layout mirroring
+  web/src/lib/Sidebar.svelte's own Chat/Models tabs (Settings takes the
+  place of web's "Agent" tab, since the shell agent, item 21, has no
+  approval UI on any client yet). iOS 26's `TabView` renders this as a
+  floating glass bar automatically.
+  - `Views/ChatView.swift` -- the Chat tab: `Views/HomeGreetingView.swift`'s
+    time-of-day greeting and shortcut prompts (same `whoami` endpoint
+    and same shortcuts as web's own Home.svelte) before the first
+    message, the message list and composer after.
+  - `Views/ModelsView.swift` -- lists the paired PC's installed models
+    with a checkmark on the selected one; closes what used to be a
+    parity gap here (`availableModels` was loaded but nothing let the
+    user choose a non-default one).
+  - `Views/SettingsView.swift` -- paired PC address, Disconnect (moved
+    here from ChatView's old toolbar), app version.
 - `RunyxUITests/PairingFlowUITests.swift` -- a real XCUITest, run by CI
   against a real `runyx serve`, that proves pairing actually works end
   to end (see docs/DECISIONS.md's 2026-12-09 entry for how).
@@ -145,7 +159,3 @@ it can be done from this sandbox:
 ## What's not implemented (parity gaps with Android)
 
 - Share Sheet target (`android/`'s "share text to Runyx" from any app).
-- A model picker UI (the view model loads `availableModels` but nothing
-  currently lets the user choose a non-default one).
-- Settings/About screen (Android doesn't have one either at this
-  writing, for what it's worth).
