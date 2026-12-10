@@ -1921,3 +1921,33 @@ or focus the text field, so the keyboard never appears) spaced a
 second apart — real touch events that reset the idle timer, while
 still giving the CI script's 2-second polling loop time to notice the
 sentinel file and screenshot before the test method returns.
+
+## 2026-12-10 — The idle-timer fix revealed the duplication is real, not a capture artifact -- restricted to iPhone only
+
+With the Home Screen capture fixed, the real framebuffer screenshot
+(the actual proof the previous entry's theory asked for) still showed
+the duplicated composer/tab-bar rendering, unchanged from every
+`app.screenshot()` capture before it. That settles it: the bug was
+never in `app.screenshot()`. It's real, and it's in the app.
+
+Three real fix attempts (a settle delay, removing
+`GlassEffectContainer`, switching capture mechanisms) left this exact
+symptom completely unchanged, which rules out animation timing and
+Liquid Glass's own backdrop compositing as the cause. The one
+remaining unusual fact about this project specifically:
+`project.yml` built `Runyx` as a universal binary
+(`TARGETED_DEVICE_FAMILY: "1,2"`, iPhone + iPad) despite Runyx having
+no iPad-specific layout anywhere, and iOS 26's `TabView` is adaptive
+by device idiom -- a bottom bar on iPhone, a sidebar on iPad. A
+universal binary momentarily reconciling both of a `TabView`'s
+adaptive presentations for the same content (one correctly placed and
+styled, one not) is a plausible, testable explanation for exactly
+this symptom: an unstyled "second" rendering of the same tab
+icons/composer, alongside the correct one.
+
+Restricted `TARGETED_DEVICE_FAMILY` to `"1"` (iPhone only) --
+consistent with `android/`'s own lack of any tablet-specific layout,
+and removes the only structural oddity left unexamined. If this
+doesn't fix it, the remaining honest options are a real Mac with
+Xcode's live view-hierarchy debugger, or asking Furax directly rather
+than continuing to guess blind from this sandbox.

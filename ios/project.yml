@@ -7,7 +7,14 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
-    TARGETED_DEVICE_FAMILY: "1,2"
+    # iPhone only (1), not universal (1,2 = iPhone+iPad): the Android
+    # app has no tablet-specific layout either, and the new
+    # Chat/Models/Settings TabView (see docs/DECISIONS.md's
+    # 2026-12-10 entries) showed a real, reproducible rendering bug --
+    # duplicated composer/tab-bar content -- that's consistent with a
+    # universal binary trying to reconcile two different adaptive
+    # TabView presentations (iPhone's bottom bar vs. iPad's sidebar).
+    TARGETED_DEVICE_FAMILY: "1"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
