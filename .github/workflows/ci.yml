@@ -295,6 +295,18 @@ jobs:
         run: npm test
       - name: build
         run: npm run build
+      - name: embedded UI is up to date
+        # internal/webui/dist is go:embed'ed; a stale copy ships an old UI.
+        working-directory: .
+        run: |
+          rm -rf internal/webui/dist
+          mkdir -p internal/webui/dist
+          cp -r web/dist/. internal/webui/dist/
+          if [ -n "$(git status --porcelain internal/webui/dist)" ]; then
+            git status --porcelain internal/webui/dist
+            echo "internal/webui/dist is stale: run scripts/build-ui.sh and commit the result."
+            exit 1
+          fi
 
   tui:
     runs-on: ubuntu-latest
