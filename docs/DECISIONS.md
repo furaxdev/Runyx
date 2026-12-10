@@ -1900,3 +1900,24 @@ the bug lives in the app after all (or in the Simulator's own
 compositor, independent of which capture API is used) — at that point
 worth flagging to Furax as something to check interactively on a real
 Mac, rather than continuing to guess blind from this sandbox.
+
+## 2026-12-10 — Confirmed: `app.screenshot()` was the bug, but then the Simulator's idle timer caught the fix
+
+The `simctl io screenshot` switch worked exactly as predicted: the
+duplicate-rendering bug is completely gone. But the captured
+framebuffer showed the Simulator's **Home Screen** instead of the Chat
+tab — the test's own log confirms it ran, assertions passed, and the
+screenshot was taken mid-test as designed (5 seconds before the test
+method returned), so the app was never actually failing; it just
+wasn't in the foreground anymore by the time the screenshot happened.
+
+Root cause: the test's final wait was a plain `Thread.sleep()` with
+zero touch events for several seconds straight — long enough for the
+Simulator's idle timer (Auto-Lock) to fire and return to the Home
+Screen before the CI script's polling loop got to the screenshot.
+Fixed by replacing the blind sleep with repeated harmless taps on the
+already-selected "Chat" tab (a no-op: it doesn't navigate anywhere new
+or focus the text field, so the keyboard never appears) spaced a
+second apart — real touch events that reset the idle timer, while
+still giving the CI script's 2-second polling loop time to notice the
+sentinel file and screenshot before the test method returns.

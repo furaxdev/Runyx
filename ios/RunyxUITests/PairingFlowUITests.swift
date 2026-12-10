@@ -63,6 +63,23 @@ final class PairingFlowUITests: XCTestCase {
         // screenshot the same proven-good way in the meantime.
         Thread.sleep(forTimeInterval: 1)
         try? "ready".write(toFile: Self.readySentinelPath, atomically: true, encoding: .utf8)
-        Thread.sleep(forTimeInterval: 5)
+
+        // A plain Thread.sleep() here left the Simulator with no touch
+        // events for several seconds straight -- long enough for its
+        // idle timer to kick in and return to the Home Screen before
+        // the CI script's simctl screenshot actually ran (confirmed:
+        // the captured framebuffer showed the Home Screen's app icons,
+        // not the Chat screen). Re-tapping the already-selected "Chat"
+        // tab is a harmless no-op (it doesn't navigate anywhere new or
+        // focus the text field, so the keyboard never appears and the
+        // screenshot stays clean) that still counts as a real touch
+        // event, resetting that idle timer, while giving the CI
+        // script's polling loop time to notice the sentinel and
+        // screenshot.
+        let chatTab = app.buttons["Chat"]
+        for _ in 0..<5 {
+            if chatTab.exists { chatTab.tap() }
+            Thread.sleep(forTimeInterval: 1)
+        }
     }
 }
