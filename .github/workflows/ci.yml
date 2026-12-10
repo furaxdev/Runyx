@@ -538,14 +538,19 @@ jobs:
             -only-testing:RunyxUITests/PairingFlowUITests/testPairWithRealRunyxServe &
           test_pid=$!
 
+          sentinel_seen=0
           for i in $(seq 1 90); do
             if [ -f /tmp/runyx_ui_test_ready ]; then
               echo "UI test signaled ready; capturing the real framebuffer"
               xcrun simctl io "$SIM_UDID" screenshot /tmp/runyx-paired-chat-screenshot.png
+              sentinel_seen=1
               break
             fi
             sleep 2
           done
+          if [ "$sentinel_seen" = "0" ]; then
+            echo "::warning::the UI test's sentinel file never appeared within 180s -- see if the test itself still passes below"
+          fi
 
           wait "$test_pid"
       - name: Upload the paired-chat screenshot

@@ -62,7 +62,15 @@ final class PairingFlowUITests: XCTestCase {
         // sentinel file and waits, letting the CI script take the real
         // screenshot the same proven-good way in the meantime.
         Thread.sleep(forTimeInterval: 1)
-        try? "ready".write(toFile: Self.readySentinelPath, atomically: true, encoding: .utf8)
+        // `try?` here previously meant a write failure would be
+        // silently swallowed -- and the CI script's polling loop never
+        // once saw the sentinel appear on the two most recent real
+        // runs (both still finished and passed, so the app/view code
+        // itself is fine; only the signal to the CI script was
+        // missing). Using `try` instead surfaces any real failure as
+        // an actual test failure with a real error message, instead of
+        // another silent, unexplained miss.
+        try Data("ready".utf8).write(to: URL(fileURLWithPath: Self.readySentinelPath))
 
         // A plain Thread.sleep() here left the Simulator with no touch
         // events for several seconds straight -- long enough for its

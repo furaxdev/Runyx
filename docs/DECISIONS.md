@@ -1951,3 +1951,28 @@ and removes the only structural oddity left unexamined. If this
 doesn't fix it, the remaining honest options are a real Mac with
 Xcode's live view-hierarchy debugger, or asking Furax directly rather
 than continuing to guess blind from this sandbox.
+
+## 2026-12-10 — Two runs after the iPhone-only fix: the test passes, but the sentinel file never appears
+
+Both "ios" job runs on that commit (a harmless duplicate-trigger, same
+as noted in earlier entries -- not two different bugs) finished with
+`PairingFlowUITests` passing cleanly (all assertions, including
+`composer.waitForExistence`, succeeded), but the CI script's polling
+loop never once saw `/tmp/runyx_ui_test_ready` appear, in either run,
+despite 180s of margin against ~41-68s actual test durations. Since
+the test provably reached and passed the composer assertion
+immediately before the sentinel write, the write itself is the
+suspect — and it used `try?`, which silently swallows any failure.
+That's probably been masking a real, consistent write failure this
+whole time; the one earlier "successful" capture may have been
+coincidence in how the timing lined up with capturing already (or
+there's still something else here not yet understood).
+
+Fixed by writing with `try` (via `Data(...).write(to:)`, the same API
+`screenshot.pngRepresentation.write(to:)` already used successfully
+earlier in this session) instead of `try?` via the `String(...).write
+(toFile:...)` overload -- if it fails again, the test itself will now
+fail with a real, visible error message instead of silently
+continuing. Also added an explicit `::warning::` in the CI script if
+the sentinel still never appears, so a future run says so plainly
+instead of just quietly producing no screenshot artifact.
