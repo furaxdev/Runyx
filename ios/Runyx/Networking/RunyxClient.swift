@@ -171,8 +171,8 @@ final class RunyxClient {
 
         var body = Data()
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(fileName)\"\r\n".data(using: .utf8)!)
-        body.append("Content-Type: \(mimeType)\r\n\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(sanitizedMultipartFileName(fileName))\"\r\n".data(using: .utf8)!)
+        body.append("Content-Type: \(sanitizedMIMEType(mimeType))\r\n\r\n".data(using: .utf8)!)
         body.append(fileData)
         body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
 
@@ -236,4 +236,25 @@ final class RunyxClient {
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["Token": token])
         _ = try? await session.data(for: req)
     }
+}
+
+/// Strips characters that could break out of a quoted multipart header
+/// value (quotes, backslashes, CR/LF and other non-printable characters).
+private func sanitizedMultipartFileName(_ name: String) -> String {
+    let kept = name.unicodeScalars.filter { scalar in
+        if scalar == "\"" || scalar == "\\" { return false }
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .unassigned, .privateUse:
+            return false
+        default:
+            return true
+        }
+    }
+    let cleaned = String(kept).trimmingCharacters(in: .whitespaces)
+    return cleaned.isEmpty ? "file" : cleaned
+}
+
+private func sanitizedMIMEType(_ type: String) -> String {
+    let allowed = type.range(of: "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+\\z", options: .regularExpression) != nil
+    return allowed ? type : "application/octet-stream"
 }
