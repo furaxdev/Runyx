@@ -12,7 +12,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -63,24 +65,56 @@ func (s *Store) manifestPath() string {
 	return filepath.Join(s.dir, "models.json")
 }
 
+var pullSegment = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+func validSegment(seg string) bool {
+	return seg != "." && seg != ".." && pullSegment.MatchString(seg)
+}
+
+// ValidateRepo checks that repo is exactly "owner/name" with safe segments.
+func ValidateRepo(repo string) error {
+	parts := strings.Split(repo, "/")
+	if len(parts) != 2 || !validSegment(parts[0]) || !validSegment(parts[1]) {
+		return fmt.Errorf("invalid repo %q: want owner/name", repo)
+	}
+	return nil
+}
+
+// ValidatePullSpec checks repo and that file is a relative .gguf path made
+// only of safe segments, so neither can smuggle URL syntax or path
+// traversal into a download.
+func ValidatePullSpec(repo, file string) error {
+	if err := ValidateRepo(repo); err != nil {
+		return err
+	}
+	if !strings.HasSuffix(file, ".gguf") {
+		return fmt.Errorf("invalid file %q: must be a .gguf file", file)
+	}
+	for _, seg := range strings.Split(file, "/") {
+		if !validSegment(seg) {
+			return fmt.Errorf("invalid file %q", file)
+		}
+	}
+	return nil
+}
+
 // DestPath returns the on-disk path a pulled repo:file would be saved
 // to, the single shared naming scheme used by both `runyx pull` and the
 // registry-driven server pull endpoint so they never disagree about
 // where a given download lands.
-func (s *Store) DestPath(repo, file string) string {
-	return filepath.Join(s.dir, sanitizeFilename(repo)+"__"+file)
-}
-
-func sanitizeFilename(s string) string {
-	out := make([]rune, 0, len(s))
-	for _, r := range s {
-		if r == '/' {
-			out = append(out, '_')
-		} else {
-			out = append(out, r)
-		}
+func (s *Store) DestPath(repo, file string) (string, error) {
+	if err := ValidatePullSpec(repo, file); err != nil {
+		return "", err
 	}
-	return string(out)
+	rel := strings.ReplaceAll(repo, "/", "_") + "__" + file
+	if !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("invalid model path %q", rel)
+	}
+	dest := filepath.Join(s.dir, rel)
+	if r, err := filepath.Rel(s.dir, dest); err != nil || !filepath.IsLocal(r) {
+		return "", fmt.Errorf("model path %q escapes the models dir", rel)
+	}
+	return dest, nil
 }
 
 func (s *Store) load() (manifest, error) {

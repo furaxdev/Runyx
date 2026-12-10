@@ -3,7 +3,8 @@ package update
 import (
 	"context"
 	"net/http"
-	"strings"
+	"regexp"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -138,20 +139,39 @@ func (c *Checker) interval() time.Duration {
 	return DefaultCheckInterval
 }
 
-// isNewerRelease reports whether latestTag names a different release
-// than currentVersion. Tags and version.Version aren't guaranteed to
-// follow strict semver in this project (a local dev build is just
-// "dev"), so this deliberately doesn't parse version numbers -- it
-// only normalizes a "v" prefix (GitHub release tags conventionally
-// have one, version.Version never does) and compares the rest
-// literally. A "dev" build is always reported as behind, since it is
-// by definition not a tagged release.
+// isNewerRelease reports whether latestTag is a strictly higher
+// vMAJOR.MINOR.PATCH release than currentVersion. Unparseable versions
+// are never reported as newer; a "dev" build is behind any real release.
 func isNewerRelease(latestTag, currentVersion string) bool {
-	if latestTag == "" {
+	latest, ok := parseSemver(latestTag)
+	if !ok {
 		return false
 	}
 	if currentVersion == "dev" || currentVersion == "" {
 		return true
 	}
-	return strings.TrimPrefix(latestTag, "v") != strings.TrimPrefix(currentVersion, "v")
+	current, ok := parseSemver(currentVersion)
+	if !ok {
+		return false
+	}
+	for i := range latest {
+		if latest[i] != current[i] {
+			return latest[i] > current[i]
+		}
+	}
+	return false
+}
+
+var semverPattern = regexp.MustCompile(`^v?(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
+
+func parseSemver(v string) ([3]int, bool) {
+	m := semverPattern.FindStringSubmatch(v)
+	if m == nil {
+		return [3]int{}, false
+	}
+	var out [3]int
+	for i := range out {
+		out[i], _ = strconv.Atoi(m[i+1])
+	}
+	return out, true
 }

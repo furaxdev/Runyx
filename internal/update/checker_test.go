@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func TestIsNewerReleaseDetectsADifferentTag(t *testing.T) {
+func TestIsNewerRelease(t *testing.T) {
 	cases := []struct {
 		latestTag, current string
 		want               bool
@@ -20,6 +20,15 @@ func TestIsNewerReleaseDetectsADifferentTag(t *testing.T) {
 		{"v0.1.0", "dev", true},    // a dev build is never "the latest release"
 		{"", "0.1.0", false},       // no tag at all (failed/empty check) -> never claim an update
 		{"v0.1.0", "", true},
+		{"v0.1.0", "0.2.0", false}, // older tag is not an update
+		{"v0.10.0", "0.9.9", true}, // numeric, not lexical, comparison
+		{"v1.0.0", "0.99.99", true},
+		{"v0.2.1", "v0.2.0", true},
+		{"latest", "0.1.0", false}, // unknown tag format
+		{"v1.0", "0.1.0", false},
+		{"v0.2.0-rc1", "0.1.0", false},
+		{"v0.2.0", "ci-abc123", false}, // unknown current format
+		{"garbage", "dev", false},
 	}
 	for _, c := range cases {
 		if got := isNewerRelease(c.latestTag, c.current); got != c.want {
