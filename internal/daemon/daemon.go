@@ -9,6 +9,8 @@ import (
 	"log"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/furaxdev/runyx/internal/agent"
@@ -200,7 +202,15 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 // remembers those on top of whatever this returns.
 func approvalAdapter(q *approval.Queue) agent.ApprovalFunc {
 	return func(ctx context.Context, req agent.Request) (bool, agent.ApprovalScope) {
-		detail := fmt.Sprintf("command: %s\nargs: %v\nworkdir: %s\nreason: %s", req.Command, req.Args, req.WorkDir, req.Reason)
+		// Quoted so spaces, newlines and invisible/bidi characters can't
+		// blur argument boundaries or forge extra lines in the prompt.
+		args := make([]string, len(req.Args))
+		for i, a := range req.Args {
+			args[i] = strconv.Quote(a)
+		}
+		detail := fmt.Sprintf("command: %s\nargs: [%s]\nworkdir: %s\nreason: %s",
+			strconv.Quote(req.Command), strings.Join(args, ", "),
+			strconv.Quote(req.WorkDir), strconv.Quote(req.Reason))
 		areq := approval.NewRequest("command", req.String(), detail)
 		decision, err := q.Submit(ctx, areq)
 		if err != nil || !decision.Allow {
