@@ -206,6 +206,9 @@ func (f *Fetcher) Ensure(ctx context.Context, info hwdetect.Info, onProgress dow
 		}
 		return "", fmt.Errorf("fetch latest colibri release: %w", err)
 	}
+	if err := downloader.ValidateReleaseTag(release.TagName); err != nil {
+		return "", err
+	}
 	asset, err := PickAsset(info, release.Assets)
 	if err != nil {
 		return "", err
@@ -366,6 +369,9 @@ func extractZip(archive, destDir string) error {
 	}
 	defer r.Close()
 	for _, zf := range r.File {
+		if err := downloader.CheckArchivePath(zf.Name); err != nil {
+			return err
+		}
 		dest := filepath.Join(destDir, zf.Name)
 		if zf.FileInfo().IsDir() {
 			if err := os.MkdirAll(dest, 0o755); err != nil {
@@ -410,6 +416,9 @@ func extractTarGz(archive, destDir string) error {
 		if err != nil {
 			return err
 		}
+		if err := downloader.CheckArchivePath(hdr.Name); err != nil {
+			return err
+		}
 		dest := filepath.Join(destDir, hdr.Name)
 		switch hdr.Typeflag {
 		case tar.TypeDir:
@@ -418,6 +427,9 @@ func extractTarGz(archive, destDir string) error {
 			}
 		case tar.TypeSymlink:
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				return err
+			}
+			if err := downloader.CheckSymlinkTarget(hdr.Linkname); err != nil {
 				return err
 			}
 			if err := os.Symlink(hdr.Linkname, dest); err != nil {
@@ -436,11 +448,5 @@ func extractTarGz(archive, destDir string) error {
 }
 
 func writeExtractedFile(dest string, src io.Reader) error {
-	out, err := os.Create(dest)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	_, err = io.Copy(out, src)
-	return err
+	return downloader.WriteFileNoFollow(dest, src)
 }

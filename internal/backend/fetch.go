@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -162,6 +163,9 @@ func (f *Fetcher) Ensure(ctx context.Context, info hwdetect.Info, onProgress dow
 		}
 		return "", fmt.Errorf("fetch latest llama.cpp release: %w", err)
 	}
+	if err := validateLlamaTag(release.TagName); err != nil {
+		return "", err
+	}
 	asset, err := PickAsset(info, release.Assets)
 	if err != nil {
 		return "", err
@@ -198,6 +202,9 @@ func (f *Fetcher) Ensure(ctx context.Context, info hwdetect.Info, onProgress dow
 		}
 	}
 
+	if err := os.RemoveAll(destDir); err != nil {
+		return "", fmt.Errorf("clear %s: %w", destDir, err)
+	}
 	if err := extractServerBinary(archivePath, destDir); err != nil {
 		return "", fmt.Errorf("extract %s: %w", asset.Name, err)
 	}
@@ -402,6 +409,9 @@ const PinnedReleaseTagEnv = "RUNYX_LLAMA_CPP_TAG"
 
 func (f *Fetcher) latestRelease(ctx context.Context) (ghRelease, error) {
 	if tag := strings.TrimSpace(os.Getenv(PinnedReleaseTagEnv)); tag != "" {
+		if err := validateLlamaTag(tag); err != nil {
+			return ghRelease{}, err
+		}
 		return f.fetchRelease(ctx, releaseByTagAPI(tag))
 	}
 	rel, err := f.fetchRelease(ctx, ReleasesAPI)
@@ -450,8 +460,8 @@ func (f *Fetcher) fetchNightlyTag(ctx context.Context, url string) (string, erro
 		return "", err
 	}
 	tag := strings.TrimSpace(string(b))
-	if tag == "" {
-		return "", fmt.Errorf("%s was empty", nightlyTagAssetName)
+	if err := validateLlamaTag(tag); err != nil {
+		return "", fmt.Errorf("%s: %w", nightlyTagAssetName, err)
 	}
 	return tag, nil
 }
@@ -523,6 +533,9 @@ func extractServerBinaryFromZip(archive, destDir string) error {
 	wanted, isWantedLib := wantedArchiveMembers()
 	found := false
 	for _, zf := range r.File {
+		if err := downloader.CheckArchivePath(zf.Name); err != nil {
+			return err
+		}
 		base := filepath.Base(zf.Name)
 		isServer := base == wanted
 		if !isServer && !isWantedLib(base) {
@@ -542,6 +555,9 @@ func extractServerBinaryFromZip(archive, destDir string) error {
 			rc.Close()
 			if readErr != nil {
 				return readErr
+			}
+			if err := downloader.CheckSymlinkTarget(string(target)); err != nil {
+				return err
 			}
 			err = os.Symlink(string(target), filepath.Join(destDir, base))
 		} else {
@@ -595,6 +611,9 @@ func extractServerBinaryFromTarGz(archive, destDir string) error {
 		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeSymlink {
 			continue
 		}
+		if err := downloader.CheckArchivePath(hdr.Name); err != nil {
+			return err
+		}
 		base := filepath.Base(hdr.Name)
 		isServer := base == wanted
 		if !isServer && !isWantedLib(base) {
@@ -604,6 +623,9 @@ func extractServerBinaryFromTarGz(archive, destDir string) error {
 			found = true
 		}
 		if hdr.Typeflag == tar.TypeSymlink {
+			if err := downloader.CheckSymlinkTarget(hdr.Linkname); err != nil {
+				return err
+			}
 			if err := os.Symlink(hdr.Linkname, filepath.Join(destDir, base)); err != nil {
 				return err
 			}
@@ -620,11 +642,14 @@ func extractServerBinaryFromTarGz(archive, destDir string) error {
 }
 
 func writeExtractedFile(dest string, src io.Reader) error {
-	out, err := os.Create(dest)
-	if err != nil {
-		return err
+	return downloader.WriteFileNoFollow(dest, src)
+}
+
+var llamaTagPattern = regexp.MustCompile(`^b[0-9]+$`)
+
+func validateLlamaTag(tag string) error {
+	if !llamaTagPattern.MatchString(tag) {
+		return fmt.Errorf("invalid llama.cpp release tag %q", tag)
 	}
-	defer out.Close()
-	_, err = io.Copy(out, src)
-	return err
+	return nil
 }

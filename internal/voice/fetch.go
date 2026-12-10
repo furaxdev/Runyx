@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -109,6 +108,9 @@ func (f *Fetcher) Ensure(ctx context.Context, candidateSets [][]string, onProgre
 	if err != nil {
 		return "", fmt.Errorf("fetch latest release for %s: %w", f.Repo, err)
 	}
+	if err := downloader.ValidateReleaseTag(release.TagName); err != nil {
+		return "", err
+	}
 	asset, err := PickAsset(release.Assets, candidateSets...)
 	if err != nil {
 		return "", err
@@ -187,16 +189,10 @@ func extractBinary(archive, destDir, wanted string) error {
 		if err != nil {
 			return err
 		}
-		out, err := os.Create(filepath.Join(destDir, base))
-		if err != nil {
-			rc.Close()
-			return err
-		}
-		_, copyErr := io.Copy(out, rc)
+		err = downloader.WriteFileNoFollow(filepath.Join(destDir, base), rc)
 		rc.Close()
-		out.Close()
-		if copyErr != nil {
-			return copyErr
+		if err != nil {
+			return err
 		}
 	}
 	if !found {
