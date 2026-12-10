@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/furaxdev/runyx/internal/authctx"
 	"github.com/furaxdev/runyx/internal/history"
 	"github.com/furaxdev/runyx/internal/update"
 )
@@ -28,7 +29,21 @@ func newTestMux(t *testing.T) (*http.ServeMux, *history.Store) {
 	return mux, hist
 }
 
+// doJSON sends a request as the human at this PC (what the daemon's
+// auth middleware attaches to a genuine loopback request), which is
+// what nearly every handler test means. doJSONAsDevice sends the same
+// request as a paired device instead.
 func doJSON(t *testing.T, mux *http.ServeMux, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	return doJSONAs(t, mux, authctx.Principal{Local: true}, method, path, body)
+}
+
+func doJSONAsDevice(t *testing.T, mux *http.ServeMux, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	return doJSONAs(t, mux, authctx.Principal{DeviceID: "dev-test", DeviceName: "Test phone"}, method, path, body)
+}
+
+func doJSONAs(t *testing.T, mux *http.ServeMux, p authctx.Principal, method, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	var reader *bytes.Reader
 	if body != nil {
@@ -38,6 +53,7 @@ func doJSON(t *testing.T, mux *http.ServeMux, method, path string, body any) *ht
 		reader = bytes.NewReader(nil)
 	}
 	req := httptest.NewRequest(method, path, reader)
+	req = req.WithContext(authctx.With(req.Context(), p))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec

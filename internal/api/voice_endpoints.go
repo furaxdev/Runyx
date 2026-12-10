@@ -140,6 +140,9 @@ func (v *VoiceExtras) buildPairingInfo(r *http.Request) (pairing.Info, int, erro
 }
 
 func (v *VoiceExtras) handlePairQRCode(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	info, status, err := v.buildPairingInfo(r)
 	if err != nil {
 		writeError(w, status, err)
@@ -160,6 +163,9 @@ func (v *VoiceExtras) handlePairQRCode(w http.ResponseWriter, r *http.Request) {
 // unicode-block QR code from the grid, the same way it draws the
 // mascot's sprite grid.
 func (v *VoiceExtras) handlePairQRCodeMatrix(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	info, status, err := v.buildPairingInfo(r)
 	if err != nil {
 		writeError(w, status, err)

@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 
+	"github.com/furaxdev/runyx/internal/authctx"
+
 	"github.com/furaxdev/runyx/internal/agent"
 )
 
@@ -48,6 +50,9 @@ func (pc *PermissionsCenter) RegisterPermissions(mux *http.ServeMux) {
 }
 
 func (pc *PermissionsCenter) handleGet(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	var snap PermissionsSnapshot
 	if pc.Agent != nil {
 		snap.ShellAgent.Enabled = true
@@ -65,6 +70,9 @@ func (pc *PermissionsCenter) handleGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (pc *PermissionsCenter) handleRevokeDevice(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	if pc.DeviceRevoker == nil {
 		writeError(w, http.StatusServiceUnavailable, errNotConfigured)
 		return
@@ -81,3 +89,16 @@ var errNotConfigured = jsonErr("device management is not configured")
 type jsonErr string
 
 func (e jsonErr) Error() string { return string(e) }
+
+// requireLocal refuses (403) any request that didn't come from the
+// human at this PC (see internal/authctx): a paired device must never
+// be able to approve its own requests, mint new pairing tokens, or
+// revoke other devices. Returns false when it has already written the
+// refusal.
+func requireLocal(w http.ResponseWriter, r *http.Request) bool {
+	if authctx.IsLocal(r) {
+		return true
+	}
+	writeError(w, http.StatusForbidden, jsonErr("this action is only allowed from the Runyx window on this PC itself, not from a paired device"))
+	return false
+}

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/furaxdev/runyx/internal/authctx"
 )
 
 // Device is one authorized client of the daemon's HTTP API (a CLI
@@ -121,15 +123,25 @@ func (ts *TokenStore) List() []Device {
 // timing to recover a valid token one byte at a time -- a real,
 // if slow, attack against a plain == comparison over the network.
 func (ts *TokenStore) Valid(token string) bool {
+	_, ok := ts.lookup(token)
+	return ok
+}
+
+// lookup returns the device token belongs to. Every device is compared
+// (no early return) so the time taken doesn't reveal which entry, if
+// any, matched.
+func (ts *TokenStore) lookup(token string) (Device, bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	tokenBytes := []byte(token)
+	var found Device
+	ok := false
 	for _, d := range ts.devices {
 		if subtle.ConstantTimeCompare([]byte(d.Token), tokenBytes) == 1 {
-			return true
+			found, ok = d, true
 		}
 	}
-	return false
+	return found, ok
 }
 
 // Middleware enforces bearer-token auth, with a loopback bypass when
@@ -139,16 +151,21 @@ func (ts *TokenStore) Valid(token string) bool {
 func (ts *TokenStore) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ts.LocalBypass && isLoopback(r.RemoteAddr) && isGenuineLocalRequest(r) {
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(authctx.With(r.Context(), authctx.Principal{Local: true})))
 			return
 		}
 		auth := r.Header.Get("Authorization")
 		const prefix = "Bearer "
-		if len(auth) <= len(prefix) || auth[:len(prefix)] != prefix || !ts.Valid(auth[len(prefix):]) {
+		if len(auth) <= len(prefix) || auth[:len(prefix)] != prefix {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		next.ServeHTTP(w, r)
+		dev, ok := ts.lookup(auth[len(prefix):])
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(authctx.With(r.Context(), authctx.Principal{DeviceID: dev.ID, DeviceName: dev.Name})))
 	})
 }
 

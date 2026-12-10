@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/furaxdev/runyx/internal/authctx"
 )
 
 func TestTranscribeDisabledByDefault(t *testing.T) {
@@ -56,6 +58,7 @@ func TestPairingQRCodeIssuesTokenAndReturnsPNG(t *testing.T) {
 
 	body, _ := json.Marshal(map[string]string{"DeviceName": "mon-telephone"})
 	req := httptest.NewRequest("POST", "/api/runyx/pairing/qrcode", bytes.NewReader(body))
+	req = req.WithContext(authctx.With(req.Context(), authctx.Principal{Local: true}))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 

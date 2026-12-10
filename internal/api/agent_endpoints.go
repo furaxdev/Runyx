@@ -95,6 +95,9 @@ func (a *AgentExtras) handleInterpreterRun(w http.ResponseWriter, r *http.Reques
 // TUI/web/paired-device UI to poll and show a human. Never includes
 // anything already resolved or expired.
 func (a *AgentExtras) handleListApprovals(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	if a.Approvals == nil {
 		writeError(w, http.StatusServiceUnavailable, jsonErr("no approval queue is configured"))
 		return
@@ -108,6 +111,9 @@ func (a *AgentExtras) handleListApprovals(w http.ResponseWriter, r *http.Request
 // request, so this handler just relays whatever approval.Queue decides
 // rather than second-guessing it.
 func (a *AgentExtras) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	if a.Approvals == nil {
 		writeError(w, http.StatusServiceUnavailable, jsonErr("no approval queue is configured"))
 		return
