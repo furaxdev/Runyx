@@ -66,6 +66,9 @@ type resumeState struct {
 func statePath(dest string) string { return dest + ".runyx-download.json" }
 func partPath(dest string) string  { return dest + ".part" }
 
+// errRangeIgnored means the server answered a ranged GET with the full body.
+var errRangeIgnored = errors.New("server ignored Range request")
+
 // Download fetches url into dest, resuming a previous partial download if
 // one exists at dest+".part" with matching metadata. On success, dest
 // exists at its final path and all temp/state files are cleaned up.
@@ -96,7 +99,13 @@ func Download(ctx context.Context, client *http.Client, url, dest string, opts O
 			return err
 		}
 	} else {
-		if err := downloadChunked(ctx, client, url, part, total, opts); err != nil {
+		err := downloadChunked(ctx, client, url, part, total, opts)
+		if errors.Is(err, errRangeIgnored) {
+			os.Remove(part)
+			os.Remove(statePath(part))
+			err = downloadSingleStream(ctx, client, url, part, opts.OnProgress, total)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -148,6 +157,8 @@ func downloadSingleStream(ctx context.Context, client *http.Client, url, part st
 	if startAt > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", startAt))
 	}
+	// Keep the body byte-for-byte what HEAD measured, so total bounds it.
+	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -180,8 +191,23 @@ func downloadSingleStream(ctx context.Context, client *http.Client, url, part st
 			onProgress(Progress{Downloaded: downloaded, Total: total})
 		}
 	}}
-	_, err = io.Copy(w, resp.Body)
-	return err
+	if total <= 0 {
+		_, err = io.Copy(w, resp.Body)
+		return err
+	}
+	remaining := total - startAt
+	n, err := io.Copy(w, io.LimitReader(resp.Body, remaining+1))
+	if err != nil {
+		return err
+	}
+	if n > remaining {
+		f.Close()
+		os.Remove(part)
+	}
+	if n != remaining {
+		return fmt.Errorf("GET %s: got %d bytes, want %d", url, startAt+n, total)
+	}
+	return nil
 }
 
 // downloadChunked splits [0, total) into opts.Concurrency byte ranges and
@@ -264,13 +290,17 @@ func fetchRange(ctx context.Context, client *http.Client, url string, f *os.File
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
+	if resp.StatusCode == http.StatusOK {
+		return errRangeIgnored
+	}
+	if resp.StatusCode != http.StatusPartialContent {
 		return fmt.Errorf("GET %s range %d-%d: status %d", url, start, end, resp.StatusCode)
 	}
+	body := io.LimitReader(resp.Body, end-start+1)
 	offset := start
 	buf := make([]byte, 256*1024)
 	for {
-		n, readErr := resp.Body.Read(buf)
+		n, readErr := body.Read(buf)
 		if n > 0 {
 			if _, werr := f.WriteAt(buf[:n], offset); werr != nil {
 				return werr
@@ -279,6 +309,9 @@ func fetchRange(ctx context.Context, client *http.Client, url string, f *os.File
 			onN(int64(n))
 		}
 		if readErr == io.EOF {
+			if offset != end+1 {
+				return fmt.Errorf("GET %s range %d-%d: short body (%d bytes)", url, start, end, offset-start)
+			}
 			return nil
 		}
 		if readErr != nil {

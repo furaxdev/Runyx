@@ -6,11 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -137,5 +139,79 @@ func TestDownloadResumesPartialFile(t *testing.T) {
 	}
 	if string(got) != string(content) {
 		t.Error("resumed content mismatch")
+	}
+}
+
+// misbehavingServer advertises len(content) bytes with range support,
+// then answers every GET with status and body from respond.
+func misbehavingServer(content []byte, respond func(w http.ResponseWriter, r *http.Request)) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.Header().Set("Accept-Ranges", "bytes")
+			w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+			return
+		}
+		respond(w, r)
+	}))
+}
+
+func TestDownloadRejectsOversizedBodyOnIgnoredRange(t *testing.T) {
+	content := testContent(64 * 1024)
+	oversized := append(append([]byte{}, content...), testContent(1<<20)...)
+	srv := misbehavingServer(content, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write(oversized)
+	})
+	defer srv.Close()
+
+	for _, conc := range []int{1, 4} {
+		dest := filepath.Join(t.TempDir(), "out.bin")
+		err := Download(context.Background(), srv.Client(), srv.URL, dest, Options{Concurrency: conc})
+		if err == nil {
+			t.Fatalf("concurrency %d: expected an error for an oversized body", conc)
+		}
+		if _, err := os.Stat(dest); !os.IsNotExist(err) {
+			t.Errorf("concurrency %d: dest should not exist", conc)
+		}
+		if _, err := os.Stat(partPath(dest)); !os.IsNotExist(err) {
+			t.Errorf("concurrency %d: oversized .part should be removed", conc)
+		}
+	}
+}
+
+func TestDownloadFallsBackToSingleStreamWhenRangeIgnored(t *testing.T) {
+	content := testContent(256 * 1024)
+	srv := misbehavingServer(content, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write(content)
+	})
+	defer srv.Close()
+
+	dest := filepath.Join(t.TempDir(), "out.bin")
+	if err := Download(context.Background(), srv.Client(), srv.URL, dest, Options{Concurrency: 4}); err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	if got, _ := os.ReadFile(dest); !bytes.Equal(got, content) {
+		t.Error("content mismatch after fallback")
+	}
+}
+
+func TestFetchRangeBoundsPartialContentBody(t *testing.T) {
+	content := testContent(256 * 1024)
+	srv := misbehavingServer(content, func(w http.ResponseWriter, r *http.Request) {
+		var start, end int
+		fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end)
+		w.WriteHeader(http.StatusPartialContent)
+		w.Write(content[start : end+1])
+		w.Write(bytes.Repeat([]byte{0xff}, 4096))
+	})
+	defer srv.Close()
+
+	dest := filepath.Join(t.TempDir(), "out.bin")
+	if err := Download(context.Background(), srv.Client(), srv.URL, dest, Options{Concurrency: 4}); err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	if got, _ := os.ReadFile(dest); !bytes.Equal(got, content) {
+		t.Error("extra bytes past the requested range leaked into the file")
 	}
 }
