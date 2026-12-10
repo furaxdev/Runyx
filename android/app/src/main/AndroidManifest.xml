@@ -12,13 +12,17 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.Runyx"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:networkSecurityConfig="@xml/network_security_config">
         <!-- The paired PC is always reached over plain http://<lan-ip>:<port>
              (Runyx has no HTTPS story for a device the user pairs on their
              own LAN), and Android 9+ blocks cleartext traffic by default.
              @xml/network_security_config allows cleartext; the "LAN/.local
              only" restriction is enforced in code — see
-             Pairing.kt's isPrivateOrLocalHost() and that file's comment. -->
+             Pairing.kt's isPrivateOrLocalHost() and RunyxClient's guard.
+             Backups are disabled so the device token never leaves the phone. -->
 
         <activity
             android:name=".MainActivity"
