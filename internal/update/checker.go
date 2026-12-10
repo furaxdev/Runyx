@@ -22,6 +22,8 @@ type CheckResult struct {
 	DownloadURL     string    `json:"download_url,omitempty"`
 	CheckedAt       time.Time `json:"checked_at"`
 	Error           string    `json:"error,omitempty"`
+	// Disabled is true when background checks are off (the default).
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 // Checker periodically checks for a newer Runyx release in the
@@ -43,6 +45,9 @@ type Checker struct {
 	// package's own tests, or any other package wiring up a Checker in
 	// an HTTP test) so a check never has to hit the real network.
 	CheckFunc func(client *http.Client) (tag, assetURL string, err error)
+	// Disabled makes Start a no-op and Result report Disabled, so no
+	// request ever leaves the machine unless update_check is set.
+	Disabled bool
 
 	mu     sync.RWMutex
 	last   CheckResult
@@ -59,6 +64,9 @@ func NewChecker(currentVersion string) *Checker {
 // Result returns the most recent check outcome, or the zero value if
 // no check has completed yet.
 func (c *Checker) Result() CheckResult {
+	if c.Disabled {
+		return CheckResult{CurrentVersion: c.CurrentVersion, Disabled: true}
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.last
@@ -67,6 +75,9 @@ func (c *Checker) Result() CheckResult {
 // Start checks immediately, then every Interval, until ctx is
 // cancelled or Stop is called.
 func (c *Checker) Start(ctx context.Context) {
+	if c.Disabled {
+		return
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
 	go func() {

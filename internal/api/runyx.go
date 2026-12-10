@@ -57,7 +57,7 @@ func (s *Server) RegisterRunyx(mux *http.ServeMux, extras *RunyxExtras) {
 // Daemon.StartEvictionLoop) is what actually keeps this fresh.
 func (e *RunyxExtras) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	if e.UpdateChecker == nil {
-		writeJSON(w, http.StatusOK, update.CheckResult{})
+		writeJSON(w, http.StatusOK, update.CheckResult{Disabled: true})
 		return
 	}
 	writeJSON(w, http.StatusOK, e.UpdateChecker.Result())

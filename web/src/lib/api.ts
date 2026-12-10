@@ -43,6 +43,7 @@ export interface UpdateCheckResult {
   download_url?: string;
   checked_at: string;
   error?: string;
+  disabled?: boolean;
 }
 
 export interface GPUSaverStatus {

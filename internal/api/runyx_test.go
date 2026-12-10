@@ -270,4 +270,24 @@ func TestUpdateCheckWithNoCheckerConfiguredReturnsZeroValue(t *testing.T) {
 	if res.UpdateAvailable {
 		t.Error("expected UpdateAvailable to be false with no checker configured, never a guess")
 	}
+	if !res.Disabled {
+		t.Error("expected Disabled with no checker configured")
+	}
+}
+
+func TestUpdateCheckReportsDisabledChecker(t *testing.T) {
+	checker := update.NewChecker("0.1.0")
+	checker.Disabled = true
+	mux := http.NewServeMux()
+	s := &Server{}
+	s.RegisterRunyx(mux, &RunyxExtras{UpdateChecker: checker})
+
+	rec := doJSON(t, mux, "GET", "/api/runyx/update", nil)
+	var res update.CheckResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !res.Disabled || res.UpdateAvailable || res.CurrentVersion != "0.1.0" {
+		t.Errorf("got %+v, want disabled result carrying the current version", res)
+	}
 }

@@ -85,8 +85,10 @@ func (b *Bridge) saveCache() {
 	if err != nil {
 		return
 	}
-	os.MkdirAll(filepath.Dir(b.CachePath), 0o755)
-	os.WriteFile(b.CachePath, data, 0o644)
+	os.MkdirAll(filepath.Dir(b.CachePath), 0o700)
+	if os.WriteFile(b.CachePath, data, 0o600) == nil {
+		os.Chmod(b.CachePath, 0o600) // tighten a cache written by older versions
+	}
 }
 
 // Describe analyzes an image, using the cache if this exact image was
