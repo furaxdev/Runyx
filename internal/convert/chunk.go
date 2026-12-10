@@ -9,7 +9,8 @@ import "strings"
 //
 // maxChars approximates a token budget (≈4 characters/token for most
 // tokenizers); overlapChars repeats a little context between chunks to
-// avoid separating a reference from its antecedent.
+// avoid separating a reference from its antecedent. At most MaxChunks
+// chunks are returned.
 func Chunk(text string, maxChars, overlapChars int) []string {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -36,6 +37,9 @@ func Chunk(text string, maxChars, overlapChars int) []string {
 	}
 
 	for _, p := range paragraphs {
+		if len(chunks) >= MaxChunks {
+			return chunks[:MaxChunks]
+		}
 		if cur.Len()+len(p)+2 > maxChars && cur.Len() > 0 {
 			flush()
 			tail := lastNChars(cur.String(), overlapChars)
@@ -44,7 +48,7 @@ func Chunk(text string, maxChars, overlapChars int) []string {
 		}
 		if len(p) > maxChars {
 			// A single paragraph bigger than the budget: hard-split it.
-			for len(p) > maxChars {
+			for len(p) > maxChars && len(chunks) < MaxChunks {
 				chunks = append(chunks, p[:maxChars])
 				p = p[maxChars-overlapChars:]
 			}
@@ -55,6 +59,9 @@ func Chunk(text string, maxChars, overlapChars int) []string {
 		cur.WriteString(p)
 	}
 	flush()
+	if len(chunks) > MaxChunks {
+		chunks = chunks[:MaxChunks]
+	}
 	return chunks
 }
 

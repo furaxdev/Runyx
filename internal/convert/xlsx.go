@@ -1,59 +1,12 @@
 package convert
 
 import (
-	"archive/zip"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 )
-
-type xlWorkbook struct {
-	Sheets []xlSheetRef `xml:"sheets>sheet"`
-}
-
-type xlSheetRef struct {
-	Name string `xml:"name,attr"`
-	RID  string `xml:"id,attr"` // r:id, Go keeps only the local name "id"
-}
-
-type xlSST struct {
-	Items []xlSI `xml:"si"`
-}
-
-type xlSI struct {
-	T  string  `xml:"t"`
-	Rs []xlRun `xml:"r"`
-}
-
-type xlRun struct {
-	T string `xml:"t"`
-}
-
-func (si xlSI) text() string {
-	if si.T != "" {
-		return si.T
-	}
-	var b strings.Builder
-	for _, r := range si.Rs {
-		b.WriteString(r.T)
-	}
-	return b.String()
-}
-
-type xlSheetData struct {
-	Rows []xlRow `xml:"sheetData>row"`
-}
-
-type xlRow struct {
-	Cells []xlC `xml:"c"`
-}
-
-type xlC struct {
-	R string `xml:"r,attr"`
-	T string `xml:"t,attr"` // "s" = shared string, "" = number/inline
-	V string `xml:"v"`
-}
 
 // convertXLSX renders every sheet as a Markdown table. Workbook
 // relationships (sheetN.xml <-> sheet name) are approximated by file
@@ -61,73 +14,148 @@ type xlC struct {
 // majority of real files; exact r:id resolution via
 // xl/_rels/workbook.xml.rels is a known gap if a file was hand-edited.
 func convertXLSX(path, name string) (Result, error) {
-	r, err := zip.OpenReader(path)
+	o, err := openOOXML(path)
 	if err != nil {
 		return Result{}, fmt.Errorf("open xlsx %s: %w", name, err)
 	}
-	defer r.Close()
+	defer o.Close()
 
-	var wb xlWorkbook
-	if data, err := readZipMember(r, "xl/workbook.xml"); err == nil {
-		xml.Unmarshal(data, &wb)
+	var warnings []string
+	truncated := false
+	warn := func(err error) {
+		warnings = append(warnings, err.Error())
+		truncated = truncated || errors.Is(err, errLimit)
 	}
 
-	var sst xlSST
-	if data, err := readZipMember(r, "xl/sharedStrings.xml"); err == nil {
-		xml.Unmarshal(data, &sst)
+	var sheetNames []string
+	if _, ok := o.files["xl/workbook.xml"]; ok {
+		if err := o.walkXML("xl/workbook.xml", func(tok xml.Token) bool {
+			if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "sheet" {
+				sheetNames = append(sheetNames, attr(se, "name"))
+			}
+			return len(sheetNames) < maxSheets
+		}); err != nil {
+			warn(err)
+		}
+	}
+
+	var sst []string
+	if _, ok := o.files["xl/sharedStrings.xml"]; ok {
+		var cur strings.Builder
+		inT, skip := false, 0
+		if err := o.walkXML("xl/sharedStrings.xml", func(tok xml.Token) bool {
+			switch t := tok.(type) {
+			case xml.StartElement:
+				switch t.Name.Local {
+				case "si":
+					cur.Reset()
+				case "t":
+					inT = true
+				case "rPh":
+					skip++
+				}
+			case xml.CharData:
+				if inT && skip == 0 {
+					cur.Write(t)
+				}
+			case xml.EndElement:
+				switch t.Name.Local {
+				case "si":
+					sst = append(sst, cur.String())
+				case "t":
+					inT = false
+				case "rPh":
+					skip--
+				}
+			}
+			return true
+		}); err != nil {
+			warn(err)
+		}
 	}
 
 	var sheetFiles []string
-	for _, f := range r.File {
+	for _, f := range o.File {
 		if strings.HasPrefix(f.Name, "xl/worksheets/sheet") && strings.HasSuffix(f.Name, ".xml") {
 			sheetFiles = append(sheetFiles, f.Name)
 		}
 	}
+	if len(sheetFiles) > maxSheets {
+		warnings = append(warnings, fmt.Sprintf("only the first %d of %d sheets were converted", maxSheets, len(sheetFiles)))
+		sheetFiles = sheetFiles[:maxSheets]
+		truncated = true
+	}
 
-	var b strings.Builder
-	var warnings []string
+	b := newTextBuilder(MaxOutputBytes)
 	for i, sf := range sheetFiles {
-		data, err := readZipMember(r, sf)
-		if err != nil {
-			warnings = append(warnings, err.Error())
-			continue
-		}
-		var sheet xlSheetData
-		if err := xml.Unmarshal(data, &sheet); err != nil {
-			warnings = append(warnings, fmt.Sprintf("%s: %v", sf, err))
-			continue
+		if b.Full() {
+			break
 		}
 		title := sf
-		if i < len(wb.Sheets) {
-			title = wb.Sheets[i].Name
+		if i < len(sheetNames) {
+			title = sheetNames[i]
 		}
-		fmt.Fprintf(&b, "## %s\n\n", title)
-		for ri, row := range sheet.Rows {
-			cells := make([]string, len(row.Cells))
-			for ci, c := range row.Cells {
-				cells[ci] = cellValue(c, sst)
-			}
-			fmt.Fprintf(&b, "| %s |\n", strings.Join(cells, " | "))
-			if ri == 0 {
-				sep := make([]string, len(cells))
-				for j := range sep {
-					sep[j] = "---"
+		fmt.Fprintf(b, "## %s\n\n", title)
+		var (
+			val           strings.Builder
+			cellType      string
+			inV, inT      bool
+			rowIdx, cells int
+		)
+		err := o.walkXML(sf, func(tok xml.Token) bool {
+			switch t := tok.(type) {
+			case xml.StartElement:
+				switch t.Name.Local {
+				case "row":
+					cells = 0
+					b.WriteString("|")
+				case "c":
+					cellType = attr(t, "t")
+					val.Reset()
+				case "v":
+					inV = true
+				case "t":
+					inT = true
 				}
-				fmt.Fprintf(&b, "| %s |\n", strings.Join(sep, " | "))
+			case xml.CharData:
+				if inV || (inT && cellType == "inlineStr") {
+					val.Write(t)
+				}
+			case xml.EndElement:
+				switch t.Name.Local {
+				case "v":
+					inV = false
+				case "t":
+					inT = false
+				case "c":
+					v := val.String()
+					if cellType == "s" {
+						if idx, err := strconv.Atoi(v); err == nil && idx >= 0 && idx < len(sst) {
+							v = sst[idx]
+						}
+					}
+					b.WriteString(" ")
+					b.WriteString(v)
+					b.WriteString(" |")
+					cells++
+				case "row":
+					b.WriteString("\n")
+					if rowIdx == 0 {
+						b.WriteString("|" + strings.Repeat(" --- |", cells) + "\n")
+					}
+					rowIdx++
+				}
+			}
+			return !b.Full()
+		})
+		if err != nil {
+			warn(err)
+			if errors.Is(err, errLimit) {
+				break
 			}
 		}
 		b.WriteString("\n")
 	}
 
-	return Result{FileName: name, Kind: "xlsx", Text: strings.TrimSpace(b.String()), Warnings: warnings}, nil
-}
-
-func cellValue(c xlC, sst xlSST) string {
-	if c.T == "s" {
-		idx, err := strconv.Atoi(c.V)
-		if err == nil && idx >= 0 && idx < len(sst.Items) {
-			return sst.Items[idx].text()
-		}
-	}
-	return c.V
+	return Result{FileName: name, Kind: "xlsx", Text: strings.TrimSpace(b.String()), Truncated: truncated || b.Full(), Warnings: warnings}, nil
 }
