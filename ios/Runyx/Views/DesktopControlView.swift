@@ -10,6 +10,7 @@ import SwiftUI
 /// side.
 struct DesktopControlView: View {
     @Bindable var viewModel: RunyxViewModel
+    @Environment(\.scenePhase) private var scenePhase
 
     private enum Phase: Equatable {
         case idle
@@ -21,6 +22,7 @@ struct DesktopControlView: View {
     @State private var phase: Phase = .idle
     @State private var frame: UIImage?
     @State private var pollTask: Task<Void, Never>?
+    @State private var requestTask: Task<Void, Never>?
     @State private var typedText = ""
 
     var body: some View {
@@ -41,6 +43,9 @@ struct DesktopControlView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .onDisappear { endSession() }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase != .active { endSession() }
+        }
     }
 
     private var idleView: some View {
@@ -64,7 +69,7 @@ struct DesktopControlView: View {
             ProgressView()
             Text("Waiting for approval on the PC...")
                 .foregroundStyle(RunyxColor.textMuted)
-            Button("Cancel") { phase = .idle }
+            Button("Cancel") { endSession() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -186,13 +191,22 @@ struct DesktopControlView: View {
 
     private func requestControl() {
         guard let client = viewModel.currentClient() else { return }
+        requestTask?.cancel()
         phase = .waitingForApproval
-        Task {
+        requestTask = Task {
             do {
                 let token = try await client.requestDesktopControl(requesterLabel: UIDevice.current.name)
+                // Approved after the user cancelled or left: end it in a fresh (uncancelled) Task.
+                guard !Task.isCancelled, phase == .waitingForApproval else {
+                    Task { await client.endDesktopControl(token: token) }
+                    return
+                }
+                requestTask = nil
                 phase = .active(token: token)
                 startPolling(token: token)
             } catch {
+                guard !Task.isCancelled, phase == .waitingForApproval else { return }
+                requestTask = nil
                 phase = .error("Desktop Control was denied, expired, or the PC couldn't start it: \(error.localizedDescription)")
             }
         }
@@ -218,6 +232,8 @@ struct DesktopControlView: View {
     }
 
     private func endSession() {
+        requestTask?.cancel()
+        requestTask = nil
         pollTask?.cancel()
         pollTask = nil
         if case .active(let token) = phase {

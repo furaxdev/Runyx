@@ -17,6 +17,7 @@ struct RunyxApp: App {
 /// own transition between these two screens.
 private struct RootView: View {
     @Bindable var viewModel: RunyxViewModel
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -27,5 +28,13 @@ private struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.24), value: viewModel.paired)
+        // Hides chat/desktop content from the app switcher snapshot.
+        .overlay {
+            if scenePhase != .active {
+                Rectangle()
+                    .fill(.background)
+                    .ignoresSafeArea()
+            }
+        }
     }
 }

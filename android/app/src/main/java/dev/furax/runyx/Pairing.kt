@@ -23,52 +23,69 @@ class InvalidPairingCodeException(message: String) : Exception(message)
  * matching the encoding in internal/pairing.Info.URL() (Go side).
  */
 fun parsePairingUrl(url: String): PairedHost {
+    // Error messages never echo the URL/payload: it contains the device token.
     val prefix = "runyx://pair?d="
     if (!url.startsWith(prefix)) {
-        throw InvalidPairingCodeException("not a Runyx pairing code: $url")
+        throw InvalidPairingCodeException("not a Runyx pairing code")
     }
     val encoded = url.removePrefix(prefix)
+    if (!BASE64URL_RE.matches(encoded)) {
+        throw InvalidPairingCodeException("malformed pairing code")
+    }
     val decoded = try {
-        String(decodeBase64UrlNoPadding(encoded))
+        String(decodeBase64UrlNoPadding(encoded), Charsets.UTF_8)
     } catch (e: Exception) {
-        throw InvalidPairingCodeException("could not decode pairing payload: ${e.message}")
+        throw InvalidPairingCodeException("could not decode pairing payload")
     }
     val parts = decoded.split(":")
     if (parts.size != 3) {
-        throw InvalidPairingCodeException("malformed pairing payload: $decoded")
+        throw InvalidPairingCodeException("malformed pairing payload")
     }
-    val port = parts[1].toIntOrNull()
-        ?: throw InvalidPairingCodeException("malformed port in pairing payload: ${parts[1]}")
+    val port = parts[1].takeIf { PORT_RE.matches(it) }?.toIntOrNull()?.takeIf { it in 1..65535 }
+        ?: throw InvalidPairingCodeException("malformed port in pairing payload")
     val host = parts[0]
     if (!isPrivateOrLocalHost(host)) {
         throw InvalidPairingCodeException(
-            "refusing to pair with non-private host \"$host\": Runyx only talks " +
+            "refusing to pair with a non-private host: Runyx only talks " +
                 "cleartext HTTP to a PC on your own LAN (see docs/DECISIONS.md, item 23)"
         )
     }
-    return PairedHost(host = host, port = port, token = parts[2])
+    val token = parts[2]
+    if (!TOKEN_RE.matches(token)) {
+        throw InvalidPairingCodeException("malformed token in pairing payload")
+    }
+    return PairedHost(host = host, port = port, token = token)
 }
+
+private val BASE64URL_RE = Regex("^[A-Za-z0-9_-]+$")
+private val PORT_RE = Regex("^[1-9][0-9]{0,4}$")
+private val TOKEN_RE = Regex("^[A-Za-z0-9_-]+$")
+private val IPV4_LABEL_RE = Regex("^(0|[1-9][0-9]{0,2})$")
+private val MDNS_NAME_RE = Regex("^[a-z0-9-]+\\.local$", RegexOption.IGNORE_CASE)
+private val HOST_CHARS_RE = Regex("^[A-Za-z0-9.-]+$")
 
 /**
  * Reports whether host is something the app allows talking plain HTTP
- * to: a private IPv4 range (RFC 1918), loopback, or an mDNS ".local"
- * name. Android's network_security_config.xml can declare cleartext
- * allowed for literal domain names (and the ".local" suffix), but it has
- * no CIDR/subnet syntax for IP ranges — so for the common case of
- * pairing with a bare LAN IP, this app-level check is what actually
- * enforces "LAN only", matching what network_security_config.xml
- * declares for name-based hosts.
+ * to: a strictly-formatted private IPv4 address (RFC 1918), loopback,
+ * link-local, or a single-label mDNS ".local" name. Android's
+ * network_security_config.xml has no CIDR/subnet syntax for IP ranges,
+ * so this app-level check is what actually enforces "LAN only".
+ * Mirrors iOS's isPrivateOrLocalHost exactly.
  */
 fun isPrivateOrLocalHost(host: String): Boolean {
-    if (host.endsWith(".local", ignoreCase = true)) return true
-    val octets = host.split(".").mapNotNull { it.toIntOrNull() }
-    if (octets.size != 4 || octets.any { it !in 0..255 }) return false
+    if (!HOST_CHARS_RE.matches(host)) return false
+    if (MDNS_NAME_RE.matches(host)) return true
+    val labels = host.split(".")
+    if (labels.size != 4 || labels.any { !IPV4_LABEL_RE.matches(it) }) return false
+    val octets = labels.map { it.toInt() }
+    if (octets.any { it > 255 }) return false
     val (a, b, _, _) = octets
     return when {
         a == 10 -> true // 10.0.0.0/8
         a == 172 && b in 16..31 -> true // 172.16.0.0/12
         a == 192 && b == 168 -> true // 192.168.0.0/16
         a == 127 -> true // 127.0.0.0/8 (loopback, same-device testing)
+        a == 169 && b == 254 -> true // 169.254.0.0/16 (link-local)
         else -> false
     }
 }

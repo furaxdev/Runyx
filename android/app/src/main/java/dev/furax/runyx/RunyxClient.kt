@@ -75,6 +75,10 @@ class RunyxClient(private val baseUrl: String, private val token: String?) {
     }
 
     private fun openConnection(url: URL, method: String): HttpURLConnection {
+        // Cleartext is allowed app-wide (see network_security_config.xml), so re-check LAN-only here.
+        if (url.protocol != "http" || !isPrivateOrLocalHost(url.host)) {
+            throw java.io.IOException("refusing to connect to a non-LAN host")
+        }
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = method
         conn.connectTimeout = 10_000
