@@ -203,6 +203,18 @@ verify on real hardware.
       new "Desktop" tab (`DesktopControlView.swift`): request control,
       poll the live screenshot, tap-to-click, type text, named-key
       buttons.
+- [x] 33. SECURITY update — security-only pass from nine audits, all
+      fixes tested (see docs/SECURITY.md for the trust model, the full
+      fixed list and what is deliberately still open): PC-only actions
+      (a paired device can no longer approve its own requests), model
+      pull path traversal, shell-agent confinement and private
+      snapshots, archive extraction, file-parsing DoS limits, approval
+      prompt anti-spoofing, security headers and body limits, opt-in
+      update check, working portable mode, conversation deletion with
+      secure_delete, strict mobile pairing parsing, TUI escape
+      stripping, least-privilege CI. Plus permission modes like Claude
+      Code's (Demander / Lecture seule / Auto / Tout autoriser), changed
+      only from the PC, never auto-approving Desktop Control.
 
 ## M3 — Knowledge
 
@@ -399,9 +411,11 @@ verify on real hardware.
       yet (`internal/update.PublicKeyHex` is empty by design — see
       docs/DECISIONS.md) so `runyx update` reports the latest release
       but refuses to auto-apply until a maintainer wires one up. The
-      daemon now also checks automatically: `internal/update.Checker`
-      runs the same check in the background every 6h (and once on
-      startup) alongside the existing idle-eviction loop, caches the
+      daemon can also check automatically, **opt-in only** since the
+      SECURITY update (`update_check = true` in config.toml; off by
+      default so nothing leaves the machine unasked):
+      `internal/update.Checker` then runs the same check every 6h (and
+      once on startup) alongside the idle-eviction loop, caches the
       result, and serves it from `GET /api/runyx/update` so the web UI
       (a new "About" section in Settings) can show "a newer version is
       available" without the user ever running `runyx update`

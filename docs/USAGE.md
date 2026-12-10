@@ -160,8 +160,9 @@ on this PC — never automatic just because a device is paired. Always
 on (no config.toml flag): the approval step is the safety ceiling, same
 posture as the shell agent above.
 
-- `POST /api/runyx/desktop/request` `{RequesterLabel}` — asks for a
-  session; blocks until a human approves it on the PC (same
+- `POST /api/runyx/desktop/request` — asks for a session for the
+  calling device (the prompt shows the device's paired name; any
+  client-supplied label is ignored); 409 if another session is active; blocks until a human approves it on the PC (same
   `ApprovalBanner` as the shell agent), denies it, or it expires (10
   min). Returns `{token}` on approval. A session is exclusive (starting
   a new one ends any other) and lasts 15 minutes, after which a fresh
@@ -185,6 +186,18 @@ Runyx's own approval step.
 Windows and macOS backends are implemented against each platform's real
 API but weren't run against a real display anywhere this was built —
 see docs/BLOCKED.md.
+
+### Permission modes & PC-only actions
+
+- `GET /api/runyx/permission-mode` — current mode (`ask`, `plan`,
+  `auto`, `bypass`; plus `bypass_until`). `PUT` with `{Mode}` changes it
+  — **PC only**. See docs/SECURITY.md for what each mode does.
+- PC-only (403 for a paired device): `GET /api/runyx/approvals`,
+  `POST /api/runyx/approvals/{id}/decide`, pairing QR endpoints,
+  `GET /api/runyx/permissions`, device revocation,
+  `POST /api/runyx/interpreter/run`, `POST /api/runyx/agent/undo`,
+  `DELETE /api/runyx/conversations/{id}`, `GET /api/runyx/desktop/status`,
+  `POST /api/runyx/desktop/stop`.
 
 ## Voice, pairing & remote fallback (M5)
 
@@ -254,8 +267,12 @@ runyx update                   # checks GitHub for a newer release
   - `GET /api/runyx/routines/{id}/runs` — the routine's past runs
     (newest first), each with `Output` or `Error` and start/finish
     times.
-- `RUNYX_PORTABLE=1 runyx serve` keeps all data next to the binary
-  (portable/USB-stick mode).
+- `RUNYX_PORTABLE=1 runyx serve` keeps config, data (conversations,
+  device tokens, caches), models and backends in `runyx-data/` next to
+  the binary (portable/USB-stick mode) — nothing is written to the
+  host's user directories.
+- `update_check = true` in config.toml opts in to a background check
+  for new releases (GitHub, every 6h). Off by default.
 - See `scripts/package/README.md` for packaging (Docker, Homebrew,
   AUR, deb/rpm, winget) — manifests exist but weren't built/published
   from this sandbox.

@@ -1,0 +1,142 @@
+# Security — "SECURITY" update (2026-12-10)
+
+A security-only update: no new features beyond permission modes. Nine
+read-only audits (daemon auth & network, code execution & approvals,
+file parsing, supply chain, privacy, web UI, mobile apps, CI/release,
+prompt injection) were run against `gui-window`; every finding they
+could reproduce or that held up on reading was either fixed below or
+listed under "Still open" with the reason.
+
+## Trust model
+
+| Who | What they can do |
+|---|---|
+| **The human at the PC** (a genuine loopback request: loopback TCP, loopback `Host`, no foreign `Origin`, `Sec-Fetch-Site` same-origin/none) | Everything, including the actions that only a person on the PC may take: deciding approvals, pairing a new device, listing/revoking devices, changing the permission mode, stopping a Desktop Control session, deleting conversations, running the code interpreter, undoing agent snapshots. |
+| **A paired device** (bearer token: phone, remote CLI — or whoever stole that token) | Chat, models, attachments, routines, *requesting* actions that need approval (shell commands, Desktop Control). Never deciding them. |
+| **The model** | Nothing on its own. No tool-calling loop is wired to any action; every action is an HTTP call made by a human-driven client. |
+| **Untrusted content** (web pages, attachments, OCR text, model output) | Parsed under hard size/time limits; never rendered as HTML; stripped of terminal control sequences in the TUI. |
+
+`internal/authctx` carries that distinction from the auth middleware to
+every handler; `requireLocal` (internal/api/permissions.go) enforces it.
+
+## Fixed
+
+**Critical**
+- A paired device could approve its own Desktop Control or shell-command
+  request (`GET /approvals` exposes id+hash, which was all `decide`
+  checked). Deciding/listing approvals is now PC-only; regression test
+  reproduces the exploit.
+- Model pull path traversal (`file: "x.gguf#/../../../.bashrc"`) wrote
+  attacker content anywhere the user can write — RCE. Repo/file are now
+  strictly validated, URL segments escaped, and the destination checked
+  to stay inside the model store.
+- The shell agent's workdir policy confined nothing (`env sudo`, `git -c
+  core.pager=…`, sibling-dir prefix match, `--opt=/etc`). Real path
+  containment, launcher/sudo detection, `git -c` refused, inline-code
+  interpreters flagged "RISK" in the approval prompt.
+
+**High**
+- Paired devices could mint new pairing tokens and revoke other devices
+  → PC-only. Revoking a device now also ends its Desktop Control session.
+- Agent undo could `git reset --hard` a repository *enclosing* the
+  workdir, and planted git hooks ran on every command → snapshots live
+  in a private git dir under Runyx's data dir with hooks/fsmonitor off;
+  undo only accepts snapshot IDs the agent issued, and is PC-only.
+- The code interpreter ran arbitrary Python for any token holder → PC-only,
+  per-run temp dir, whole process group killed on timeout.
+- Archive extraction (llama.cpp, colibri, voice) could escape via
+  symlinks or `..` → entries must be local, symlinks may not escape, files
+  created with `O_EXCL`. Release tags validated.
+- Untrusted-file DoS: a 1.4 KB xlsx produced 314 MB of text; an 80 KB
+  xlsx used 4 GB RAM; a 400-byte cyclic PDF looped forever → output,
+  chunk, member, element and page caps, streaming XML, a cycle-safe PDF
+  page walk with a timeout backstop.
+- Approval prompt could hide the real command (newlines pushed it out of
+  view; overlapping banners swapped under the cursor) → one request at a
+  time, oldest first, a large kind header ("CONTRÔLE TOTAL DU PC"),
+  quoted arguments, invisible/bidi characters shown as ⍰ with a warning,
+  buttons locked 1 s whenever the request changes.
+- The binary embedded a stale web bundle with no approval UI at all →
+  rebuilt; CI now fails if `internal/webui/dist` is out of date.
+- Background update check phoned GitHub every 6h with no opt-out →
+  opt-in (`update_check`).
+- `RUNYX_PORTABLE=1` silently did nothing → works.
+- Conversations could not be deleted → `DELETE /api/runyx/conversations/
+  {id}` (PC-only) with SQLite `secure_delete`, WAL checkpoint, and a
+  Delete action in the sidebar.
+- Mobile: the "LAN only" pairing check accepted `10.0.0.1.attacker.com`
+  and similar → strict parsing on iOS and Android.
+- Go toolchain had 31 reachable stdlib vulnerabilities → `toolchain
+  go1.26.12` (govulncheck: 0 reachable).
+
+**Desktop Control**
+- Sessions are bound to the authenticated device; a second request while
+  one is active is refused (no silent eviction); the prompt names the
+  device from the pairing record, not text the client chose; the PC shows
+  a persistent red indicator with a Stop button; read-only mode refuses
+  requests outright. (iOS: a cancelled request can no longer start a
+  session later; the session ends when the app leaves the foreground.)
+
+**Medium / low (selection)**
+- Security headers on every response (CSP, `frame-ancestors 'none'`,
+  `X-Frame-Options: DENY`, nosniff, no-referrer, COOP).
+- Request body caps (2 MiB; 256 MiB on uploads), read/idle timeouts.
+- Approval queue: oldest-first order, race-free resolve, 20 pending max.
+- Routines: standard 5-field cron only, never more often than every 5
+  minutes, no overlapping runs.
+- Downloader: range responses bounded, single stream capped at the
+  announced size, `.part` deleted on checksum mismatch.
+- secretscan catches current key formats (`sk-proj-`, `sk-ant-`, `hf_`,
+  `AIza`, `glpat-`, URL passwords, `FOO_API_KEY=`).
+- Data/config dirs 0700, config and vision cache 0600, temp upload names
+  no longer contain the original file name, generic web-search User-Agent.
+- Android: `allowBackup=false` (the pairing token no longer goes to Google
+  Drive), share-target only pre-fills (no auto-send), `FLAG_SECURE`,
+  client refuses non-private hosts. iOS: app content covered in the app
+  switcher; multipart filename sanitized; errors never echo the token.
+- TUI: control characters stripped from model text, OSC 8 links only for
+  clean http(s) URLs and shown with their domain (blocks OSC 52
+  clipboard hijack and link phishing).
+- CI: least-privilege `GITHUB_TOKEN`, pinned build tools, Android SDK zip
+  checksum-verified, pairing token masked in logs. Docker: non-root user,
+  digest-pinned images, documented `-p 127.0.0.1:…`.
+
+## Permission modes
+
+Like Claude Code's, set in Settings → Autorisations (PC only; phones can
+read the current mode):
+
+| Mode | Behaviour |
+|---|---|
+| Demander (default) | Every action waits for a confirmation. |
+| Lecture seule | Every action is refused automatically. |
+| Auto | Shell commands on a short read-only list (`ls`, `cat`, `grep`, `diff`…; deliberately no `git`, `find`, test runners or interpreters) run without asking; everything else is asked. |
+| Tout autoriser | Every shell command runs without asking for 1 hour, then back to Demander. Never persisted across restarts. |
+
+No mode ever approves Desktop Control, undo, or any unknown action kind
+on its own.
+
+## Still open (not fixed in this update, and why)
+
+- **Any process running as the same OS user can act as "the human at the
+  PC"** through the loopback bypass (and other OS users on a shared
+  machine can reach 127.0.0.1 too). Closing this needs either a per-boot
+  admin secret handed only to the UI the daemon launches, or OS peer
+  credentials on the connection — a design change, proposed for the next
+  update.
+- **LAN traffic is plain HTTP**: a device token can be sniffed on shared
+  Wi-Fi. Fix: daemon self-signed certificate with its fingerprint pinned
+  through the pairing QR code.
+- **Pairing tokens are permanent and stored in plaintext** (daemon
+  `devices.json` 0600, Android SharedPreferences). Proposed: short-lived
+  single-use pairing codes exchanged for a device token; store token
+  hashes only.
+- **No pinned hashes** for llama.cpp/colibri binaries or registry models
+  (integrity is TLS + GitHub's digest when present). Needs real release
+  hashes to pin.
+- **Release artifacts are unsigned** (Authenticode, Apple notarization,
+  signed SHA256SUMS): needs the maintainer's signing identities.
+- Linux Desktop Control `TypeText` covers Latin-1 only (see BLOCKED.md);
+  a FlateDecode bomb inside a PDF stream is bounded in time but not in
+  memory; the macOS and Windows Desktop Control backends compile in CI
+  but have not been run against a real display.

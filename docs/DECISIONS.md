@@ -2097,3 +2097,28 @@ itself -- the web UI runs on/near the PC being controlled, so "the PC
 asks to control itself" makes no sense; the phone (iOS, via the new
 `DesktopControlView.swift`) is the actual requester, and the PC's web
 UI's job is only to show the approval prompt.
+
+## 2026-12-10 — "SECURITY" update: who counts as the human at the PC
+
+A security-only update (full list in docs/SECURITY.md). The core
+decision: the daemon now distinguishes *the human at this PC* (a genuine
+loopback request) from *a paired device* (a bearer token), via
+internal/authctx, and every action whose whole point is "a person on the
+PC confirms" — deciding approvals, pairing, revoking devices, changing
+the permission mode, stopping Desktop Control, deleting conversations,
+running the interpreter, undo — is refused for devices. Before this, any
+token holder could approve its own requests, which silently defeated the
+Desktop Control confirmation the owner explicitly asked for.
+
+Permission modes (ask / read-only / auto / bypass) were added on top of
+internal/approval at the owner's request, with two hard rules: no mode
+can ever approve Desktop Control (or undo, or an unknown kind) on its own,
+and only the PC can change the mode. "Auto" uses a deliberately tiny
+read-only allowlist (no git: repo config such as core.fsmonitor can run
+code); "bypass" expires after an hour and is never persisted.
+
+Deliberately deferred to a later update (each needs a design change or
+assets this sandbox doesn't have): a per-boot admin secret so other local
+processes/users can't impersonate the PC, TLS with a pinned certificate
+for LAN pairing, short-lived pairing codes, pinned binary/model hashes,
+and signed release artifacts.
