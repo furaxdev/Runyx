@@ -14,7 +14,7 @@ func TestRedactGitHubToken(t *testing.T) {
 	if out == in {
 		t.Error("expected the token to be redacted")
 	}
-	if strings.Contains(out, "ghp_1234567890abcdefghij1234567890abcdef") {
+	if strings.Contains(out, "ghp_" + "1234567890abcdefghij1234567890abcdef") {
 		t.Error("raw token still present in redacted output")
 	}
 }
