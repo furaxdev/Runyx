@@ -15,8 +15,7 @@ on:
       - "docs/**"
       - "**.md"
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: runyx-demo-${{ github.ref }}
@@ -26,6 +25,8 @@ jobs:
   demo:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write # pushes the demo-screenshots branch
     env:
       # Was Qwen/Qwen2.5-0.5B-Instruct-GGUF. A dedicated isolation
       # workflow (.github/workflows/demo-diagnose.yml, see its run
@@ -327,6 +328,8 @@ jobs:
   # than fighting CI indefinitely.
   android-demo:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     continue-on-error: true
     timeout-minutes: 25
     steps:
@@ -343,6 +346,7 @@ jobs:
         run: |
           mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
           curl -sS -o cmdline-tools.zip "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+          echo "2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  cmdline-tools.zip" | sha256sum -c -
           unzip -q cmdline-tools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
           mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
           yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" \
