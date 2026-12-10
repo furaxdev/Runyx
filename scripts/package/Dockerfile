@@ -3,14 +3,14 @@
 #
 # Not built or tested in this session's sandbox (no Docker daemon
 # available) — see docs/BLOCKED.md and docs/MANUAL_TESTS.md.
-FROM golang:1.24-bookworm AS build
+FROM golang:1.24-bookworm@sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -o /out/runyx ./cmd/runyx
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates tesseract-ocr tesseract-ocr-fra ffmpeg git \
     && rm -rf /var/lib/apt/lists/*
