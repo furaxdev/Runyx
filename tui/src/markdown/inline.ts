@@ -6,6 +6,7 @@
 // re-evaluated as more text arrives on the next render — there is no
 // "unterminated marker" error state to get stuck in.
 import type { InlineNode } from "./types.js";
+import { linkTargetLabel } from "../term/sanitize.js";
 
 interface Match {
   index: number;
@@ -27,7 +28,7 @@ function findCode(text: string, from: number): Match | null {
 }
 
 function findLink(text: string, from: number): Match | null {
-  const re = /\[([^\]\n]*)\]\(([^)\s]+)\)/g;
+  const re = /\[([^\]\n]*)\]\(([^)\s\x00-\x1f\x7f-\x9f]+)\)/g;
   re.lastIndex = from;
   const m = re.exec(text);
   if (!m || m.index < from) return null;
@@ -130,8 +131,13 @@ export function inlineToPlainText(nodes: InlineNode[]): string {
   let out = "";
   for (const n of nodes) {
     if (n.kind === "text" || n.kind === "code") out += n.text;
-    else if (n.kind === "link") out += n.text;
+    else if (n.kind === "link") out += n.text + linkSuffix(n.text, n.url);
     else out += inlineToPlainText(n.children);
   }
   return out;
+}
+
+/** " (host)" shown after a link's text so a misleading label can't hide where it points; "" when the text already is the URL. */
+export function linkSuffix(text: string, url: string): string {
+  return text === url ? "" : ` (${linkTargetLabel(url)})`;
 }
