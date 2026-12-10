@@ -246,7 +246,7 @@ jobs:
     # second run hitting the exact same stall. Re-adding an Intel leg
     # needs a runner label actually available here, which hasn't been
     # verified; see docs/DECISIONS.md.
-    runs-on: macos-14 # Apple Silicon
+    runs-on: macos-26 # Apple Silicon -- same image the `ios` job already runs on
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
