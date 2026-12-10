@@ -16,6 +16,7 @@
   import ShortcutsHelp from "./lib/ShortcutsHelp.svelte";
   import EasterEggToast from "./lib/EasterEggToast.svelte";
   import ApprovalBanner from "./lib/ApprovalBanner.svelte";
+  import DesktopSessionIndicator from "./lib/DesktopSessionIndicator.svelte";
 
   type View = "home" | "chat" | "models" | "pairing" | "settings" | "agent";
   let view: View = "home";
@@ -302,6 +303,7 @@
 <ShortcutsHelp bind:open={shortcutsOpen} {reduceMotion} />
 <EasterEggToast message={eggMessage} {reduceMotion} />
 <ApprovalBanner {reduceMotion} />
+<DesktopSessionIndicator />
 
 <style>
   .app {

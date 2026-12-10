@@ -46,7 +46,10 @@ func (d *Daemon) NewHTTPServer() *http.Server {
 			}
 			return out
 		},
-		DeviceRevoker: d.Auth.Revoke,
+		DeviceRevoker: func(id string) error {
+			d.Desktop.EndForDevice(id)
+			return d.Auth.Revoke(id)
+		},
 	}
 	perms.RegisterPermissions(mux)
 

@@ -110,6 +110,12 @@ export interface PullProgress {
   error?: string;
 }
 
+export interface DesktopStatus {
+  active: boolean;
+  device_name?: string;
+  expires_at?: string;
+}
+
 export interface ApprovalRequest {
   id: string;
   kind: string;
@@ -307,6 +313,11 @@ export const api = {
       body: JSON.stringify({ Token: token, ...input }),
     }).then((r) => {
       if (!r.ok) throw new Error(`input failed: HTTP ${r.status}`);
+    }),
+  desktopStatus: () => fetch("/api/runyx/desktop/status").then((r) => json<DesktopStatus>(r)),
+  stopDesktopControl: () =>
+    fetch("/api/runyx/desktop/stop", { method: "POST" }).then((r) => {
+      if (!r.ok) throw new Error(`stop failed: HTTP ${r.status}`);
     }),
   endDesktopControl: (token: string) =>
     fetch("/api/runyx/desktop/end", {

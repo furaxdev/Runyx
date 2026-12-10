@@ -2,6 +2,8 @@ package desktopcontrol
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +37,11 @@ func (f *fakeController) Scroll(dy int) error        { f.scrolled = append(f.scr
 func (f *fakeController) TypeText(text string) error { f.typed = append(f.typed, text); return nil }
 func (f *fakeController) PressKey(key string) error  { f.pressed = append(f.pressed, key); return nil }
 
+var (
+	phoneA = Owner{DeviceID: "dev-a", DeviceName: "Phone A"}
+	phoneB = Owner{DeviceID: "dev-b", DeviceName: "Phone B"}
+)
+
 func approveNextRequest(t *testing.T, q *approval.Queue, allow bool) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -61,7 +68,7 @@ func TestRequestSessionApprovedThenScreenshotAndApply(t *testing.T) {
 	var reqErr error
 	done := make(chan struct{})
 	go func() {
-		token, reqErr = m.RequestSession(context.Background(), "Furax's phone")
+		token, reqErr = m.RequestSession(context.Background(), phoneA)
 		close(done)
 	}()
 	approveNextRequest(t, q, true)
@@ -73,22 +80,22 @@ func TestRequestSessionApprovedThenScreenshotAndApply(t *testing.T) {
 		t.Fatal("RequestSession returned an empty token on approval")
 	}
 
-	if _, err := m.Screenshot(token); err != nil {
+	if _, err := m.Screenshot(phoneA, token); err != nil {
 		t.Fatalf("Screenshot with a valid token: %v", err)
 	}
-	if err := m.Apply(token, Input{Action: "move", X: 10, Y: 20}); err != nil {
+	if err := m.Apply(phoneA, token, Input{Action: "move", X: 10, Y: 20}); err != nil {
 		t.Fatalf("Apply move: %v", err)
 	}
-	if err := m.Apply(token, Input{Action: "click", Button: "left"}); err != nil {
+	if err := m.Apply(phoneA, token, Input{Action: "click", Button: "left"}); err != nil {
 		t.Fatalf("Apply click: %v", err)
 	}
-	if err := m.Apply(token, Input{Action: "scroll", DY: -3}); err != nil {
+	if err := m.Apply(phoneA, token, Input{Action: "scroll", DY: -3}); err != nil {
 		t.Fatalf("Apply scroll: %v", err)
 	}
-	if err := m.Apply(token, Input{Action: "type", Text: "hello"}); err != nil {
+	if err := m.Apply(phoneA, token, Input{Action: "type", Text: "hello"}); err != nil {
 		t.Fatalf("Apply type: %v", err)
 	}
-	if err := m.Apply(token, Input{Action: "key", Key: "enter"}); err != nil {
+	if err := m.Apply(phoneA, token, Input{Action: "key", Key: "enter"}); err != nil {
 		t.Fatalf("Apply key: %v", err)
 	}
 
@@ -116,7 +123,7 @@ func TestRequestSessionDenied(t *testing.T) {
 	done := make(chan struct{})
 	var err error
 	go func() {
-		_, err = m.RequestSession(context.Background(), "a phone")
+		_, err = m.RequestSession(context.Background(), phoneA)
 		close(done)
 	}()
 	approveNextRequest(t, q, false)
@@ -130,24 +137,24 @@ func TestApplyRejectsUnknownOrEndedToken(t *testing.T) {
 	q := approval.NewQueue()
 	m := NewManager(&fakeController{}, q)
 
-	if err := m.Apply("not-a-real-token", Input{Action: "move"}); err == nil {
+	if err := m.Apply(phoneA, "not-a-real-token", Input{Action: "move"}); err == nil {
 		t.Error("Apply with an unknown token: got nil error, want one")
 	}
-	if _, err := m.Screenshot("not-a-real-token"); err == nil {
+	if _, err := m.Screenshot(phoneA, "not-a-real-token"); err == nil {
 		t.Error("Screenshot with an unknown token: got nil error, want one")
 	}
 
 	var token string
 	done := make(chan struct{})
 	go func() {
-		token, _ = m.RequestSession(context.Background(), "a phone")
+		token, _ = m.RequestSession(context.Background(), phoneA)
 		close(done)
 	}()
 	approveNextRequest(t, q, true)
 	<-done
 
-	m.End(token)
-	if err := m.Apply(token, Input{Action: "move"}); err == nil {
+	m.End(phoneA, token)
+	if err := m.Apply(phoneA, token, Input{Action: "move"}); err == nil {
 		t.Error("Apply after End: got nil error, want one")
 	}
 }
@@ -161,45 +168,19 @@ func TestSessionExpiresAfterTTL(t *testing.T) {
 	var token string
 	done := make(chan struct{})
 	go func() {
-		token, _ = m.RequestSession(context.Background(), "a phone")
+		token, _ = m.RequestSession(context.Background(), phoneA)
 		close(done)
 	}()
 	approveNextRequest(t, q, true)
 	<-done
 
-	if _, err := m.Screenshot(token); err != nil {
+	if _, err := m.Screenshot(phoneA, token); err != nil {
 		t.Fatalf("Screenshot before expiry: %v", err)
 	}
 
 	fakeNow = fakeNow.Add(sessionTTL + time.Second)
-	if _, err := m.Screenshot(token); err == nil {
+	if _, err := m.Screenshot(phoneA, token); err == nil {
 		t.Error("Screenshot after the session TTL elapsed: got nil error, want one")
-	}
-}
-
-func TestNewSessionEvictsPriorOne(t *testing.T) {
-	q := approval.NewQueue()
-	m := NewManager(&fakeController{}, q)
-
-	var first string
-	done := make(chan struct{})
-	go func() {
-		first, _ = m.RequestSession(context.Background(), "phone A")
-		close(done)
-	}()
-	approveNextRequest(t, q, true)
-	<-done
-
-	done = make(chan struct{})
-	go func() {
-		m.RequestSession(context.Background(), "phone B")
-		close(done)
-	}()
-	approveNextRequest(t, q, true)
-	<-done
-
-	if err := m.Apply(first, Input{Action: "move"}); err == nil {
-		t.Error("phone A's token after phone B's session started: got nil error, want one (evicted)")
 	}
 }
 
@@ -210,13 +191,101 @@ func TestApplyUnknownAction(t *testing.T) {
 	var token string
 	done := make(chan struct{})
 	go func() {
-		token, _ = m.RequestSession(context.Background(), "a phone")
+		token, _ = m.RequestSession(context.Background(), phoneA)
 		close(done)
 	}()
 	approveNextRequest(t, q, true)
 	<-done
 
-	if err := m.Apply(token, Input{Action: "teleport"}); err == nil {
+	if err := m.Apply(phoneA, token, Input{Action: "teleport"}); err == nil {
 		t.Error("Apply with an unknown action: got nil error, want one")
+	}
+}
+
+func startApprovedSession(t *testing.T, m *Manager, q *approval.Queue, o Owner) string {
+	t.Helper()
+	var token string
+	var err error
+	done := make(chan struct{})
+	go func() {
+		token, err = m.RequestSession(context.Background(), o)
+		close(done)
+	}()
+	approveNextRequest(t, q, true)
+	<-done
+	if err != nil {
+		t.Fatalf("RequestSession: %v", err)
+	}
+	return token
+}
+
+func TestSecondRequestRefusedWhileActive(t *testing.T) {
+	q := approval.NewQueue()
+	m := NewManager(&fakeController{}, q)
+	tokenA := startApprovedSession(t, m, q, phoneA)
+
+	if _, err := m.RequestSession(context.Background(), phoneB); !errors.Is(err, ErrBusy) {
+		t.Fatalf("second request while a session is active: err = %v, want ErrBusy (and no approval prompt)", err)
+	}
+	if len(q.List()) != 0 {
+		t.Error("a refused request must not reach the approval queue")
+	}
+	if err := m.Apply(phoneA, tokenA, Input{Action: "move"}); err != nil {
+		t.Errorf("the original session must keep working: %v", err)
+	}
+}
+
+func TestSessionBoundToDevice(t *testing.T) {
+	q := approval.NewQueue()
+	m := NewManager(&fakeController{}, q)
+	token := startApprovedSession(t, m, q, phoneA)
+
+	if err := m.Apply(phoneB, token, Input{Action: "move"}); err == nil {
+		t.Error("another device presenting phone A's session token: got nil error, want refusal")
+	}
+	if _, err := m.Screenshot(phoneB, token); err == nil {
+		t.Error("another device screenshotting with phone A's token: got nil error, want refusal")
+	}
+	m.End(phoneB, token)
+	if err := m.Apply(phoneA, token, Input{Action: "move"}); err != nil {
+		t.Errorf("phone B must not be able to end phone A's session: %v", err)
+	}
+}
+
+func TestStopAndEndForDevice(t *testing.T) {
+	q := approval.NewQueue()
+	m := NewManager(&fakeController{}, q)
+
+	token := startApprovedSession(t, m, q, phoneA)
+	if st := m.Status(); !st.Active || st.DeviceName != "Phone A" {
+		t.Fatalf("Status = %+v, want active for Phone A", st)
+	}
+	m.Stop()
+	if err := m.Apply(phoneA, token, Input{Action: "move"}); err == nil {
+		t.Error("Apply after the PC's Stop: got nil error")
+	}
+
+	token = startApprovedSession(t, m, q, phoneA)
+	m.EndForDevice(phoneA.DeviceID)
+	if err := m.Apply(phoneA, token, Input{Action: "move"}); err == nil {
+		t.Error("Apply after EndForDevice (device revoked): got nil error")
+	}
+	if m.Status().Active {
+		t.Error("Status still active after EndForDevice")
+	}
+}
+
+func TestSanitizeLabel(t *testing.T) {
+	for in, want := range map[string]string{
+		"Furax's phone":          "Furax's phone",
+		"evil\nline":             "evilline",
+		"a\u202Eexe.txt":         "aexe.txt",
+		"":                       "unnamed device",
+		"   ":                    "unnamed device",
+		strings.Repeat("x", 100): strings.Repeat("x", 40) + "…",
+	} {
+		if got := SanitizeLabel(in); got != want {
+			t.Errorf("SanitizeLabel(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
