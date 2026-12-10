@@ -152,6 +152,10 @@ func (e *RunyxExtras) handleFork(w http.ResponseWriter, r *http.Request) {
 }
 
 func (e *RunyxExtras) handleDeleteConversation(w http.ResponseWriter, r *http.Request) {
+	// Irreversible: a stolen device token must not be able to wipe history.
+	if !requireLocal(w, r) {
+		return
+	}
 	if !e.requireHistory(w) {
 		return
 	}

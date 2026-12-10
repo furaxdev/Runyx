@@ -1,6 +1,8 @@
 package guiwindow
 
 import (
+	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -91,11 +93,18 @@ func TestAppModeCandidatesDarwinAreAbsolutePaths(t *testing.T) {
 // a real error rather than hang or panic, so Open can move on to the
 // default-browser tier.
 func TestOpenBrowserAppModeFailsCleanlyWithNoBrowser(t *testing.T) {
-	// Only meaningful where none of the real candidates are installed;
-	// best-effort guard against a false pass on a machine that happens
-	// to have one of them (CI containers normally don't).
-	err := openBrowserAppMode("http://127.0.0.1:1/does-not-matter")
-	if err == nil {
-		t.Skip("a candidate browser is actually installed on this machine; nothing to assert")
+	// Only meaningful where none of the real candidates are installed.
+	// Check before calling: with a display available (e.g. under Xvfb) a
+	// real browser would actually start and block the test.
+	for _, c := range appModeCandidates() {
+		if _, err := exec.LookPath(c); err == nil {
+			t.Skip("a candidate browser is installed on this machine; nothing to assert")
+		}
+		if _, err := os.Stat(c); err == nil && filepath.IsAbs(c) {
+			t.Skip("a candidate browser is installed on this machine; nothing to assert")
+		}
+	}
+	if err := openBrowserAppMode("http://127.0.0.1:1/does-not-matter"); err == nil {
+		t.Error("openBrowserAppMode with no candidate browser installed: got nil error")
 	}
 }

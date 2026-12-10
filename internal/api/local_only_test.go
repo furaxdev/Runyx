@@ -65,3 +65,17 @@ func TestPairedDeviceCannotManageDevicesOrPairing(t *testing.T) {
 		}
 	}
 }
+
+func TestPairedDeviceCannotDeleteConversations(t *testing.T) {
+	mux, hist := newTestMux(t)
+	conv, err := hist.NewConversation("keep me", "m", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := doJSONAsDevice(t, mux, "DELETE", "/api/runyx/conversations/"+conv.ID, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("a paired device deleting a conversation: status %d, want 403", rec.Code)
+	}
+	if rec := doJSON(t, mux, "DELETE", "/api/runyx/conversations/"+conv.ID, nil); rec.Code != http.StatusNoContent {
+		t.Errorf("the PC deleting a conversation: status %d, want 204", rec.Code)
+	}
+}
