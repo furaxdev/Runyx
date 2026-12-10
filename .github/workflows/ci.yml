@@ -5,6 +5,9 @@ on:
     branches: ["**"]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build-test-lint:
     runs-on: ubuntu-latest
@@ -134,8 +137,8 @@ jobs:
       - name: Install mingw-w64 (cgo needs a real C/C++ compiler) and Inno Setup
         shell: pwsh
         run: |
-          choco install mingw --no-progress -y
-          choco install innosetup --no-progress -y
+          choco install mingw --version 16.2.0 --no-progress -y
+          choco install innosetup --version 6.7.1 --no-progress -y
       - name: Build Runyx.exe natively
         run: |
           set -eu
@@ -212,7 +215,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
-          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.1
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Build and package (.deb, Arch Linux, tarball)
         run: sh scripts/package/linux-release.sh "ci-${{ github.sha }}" /tmp/linux-release
@@ -331,6 +334,7 @@ jobs:
         run: |
           mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
           curl -sS -o cmdline-tools.zip "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+          echo "2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  cmdline-tools.zip" | sha256sum -c -
           unzip -q cmdline-tools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
           mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
           yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" \
@@ -505,11 +509,14 @@ jobs:
           std=$(echo "$padded" | tr '_-' '/+')
           decoded=$(echo "$std" | base64 -D)
           IFS=':' read -r old_host port token <<< "$decoded"
+          echo "::add-mask::$token"
           new_payload="127.0.0.1:${port}:${token}"
           new_d=$(printf '%s' "$new_payload" | base64 -b 0 | tr '+/' '-_' | tr -d '=' | tr -d '\n')
+          echo "::add-mask::$d"
+          echo "::add-mask::$new_d"
           pairing_url="runyx://pair?d=${new_d}"
           echo "$pairing_url" > /tmp/runyx_pairing_url.txt
-          echo "Pairing URL (host rewritten to 127.0.0.1, port/token are real): $pairing_url"
+          echo "Pairing URL written to /tmp/runyx_pairing_url.txt (host rewritten to 127.0.0.1, port/token are real, token masked)"
       - name: Run the real pairing UI test (against the real runyx serve above)
         # A real XCUITest (ios/RunyxUITests/PairingFlowUITests.swift):
         # types the real pairing URL above into the real pairing
