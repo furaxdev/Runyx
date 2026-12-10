@@ -17,6 +17,25 @@ should still verify by hand.
 | `winget-manifest.yaml` | Windows winget | No — submission is a PR to microsoft/winget-pkgs |
 | `Dockerfile` | Docker image | No — no Docker daemon in this sandbox |
 
+## Docker
+
+```sh
+docker build -f scripts/package/Dockerfile -t runyx .
+docker run -d --name runyx -p 127.0.0.1:11535:11535 -v runyx-data:/data runyx
+```
+
+The image runs as an unprivileged user (UID 10001) and keeps
+models/backends/data in the `/data` volume. Its baked-in config
+(`/etc/runyx-config/runyx/config.toml`) binds `0.0.0.0:11535` *inside*
+the container, since the normal `127.0.0.1` default would be unreachable
+through a published port. Always publish it on the host's loopback
+(`-p 127.0.0.1:11535:11535`), never a bare `-p 11535:11535`, which
+exposes the API to your whole network. Requests forwarded by Docker
+arrive from the bridge network, not loopback, so the API's local
+no-token bypass does not apply to them: they need a paired device's
+bearer token. To use different settings, mount your own `config.toml`
+over `/etc/runyx-config/runyx/config.toml`.
+
 ## Linux desktop app
 
 `linux-release.sh` builds `runyx` with the native WebKitGTK app window
