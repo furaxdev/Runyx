@@ -48,6 +48,18 @@ final class PairingFlowUITests: XCTestCase {
             "expected the Chat screen after pairing -- still on the pairing screen means pairing failed"
         )
 
+        // `composer.waitForExistence` only proves the element exists,
+        // not that RootView's pairing-to-RootTabView crossfade
+        // (RunyxApp.swift's `.animation(.easeInOut(duration: 0.24),
+        // value: viewModel.paired)`) and the Models/Settings data
+        // loaded alongside it (RunyxViewModel.loadModels/whoami) have
+        // actually finished settling -- a screenshot taken right on
+        // existence showed real but transient layout artifacts
+        // (duplicated composer/tab-bar rendering) from catching that
+        // mid-animation. A short pause here is cheap insurance against
+        // that, not a fix for app logic.
+        Thread.sleep(forTimeInterval: 1)
+
         let screenshot = app.screenshot()
         try screenshot.pngRepresentation.write(to: URL(fileURLWithPath: Self.screenshotPath))
     }

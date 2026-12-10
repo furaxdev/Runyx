@@ -1798,3 +1798,34 @@ Unverified like the rest of this app's UI code: no Mac, no Xcode here
 to run it interactively. The next CI push's Simulator screenshot step
 (see the 2026-12-09 "Simulator-screenshot" entry above) is the first
 real look at how this actually renders.
+
+## 2026-12-10 — Real (likely) finding: the paired-chat screenshot showed transient duplicate rendering
+
+That first real look (the tab-bar redesign above, exercised by
+`RunyxUITests/PairingFlowUITests.swift`) showed a real screenshot with
+what looks like duplicated UI: the composer appearing twice (once
+near the top, once near the bottom) and an unstyled icon row floating
+mid-screen alongside the real, properly-styled floating glass tab bar
+at the bottom. No confirmed root cause was found (no external source
+on this exact iOS 26 `TabView`/`NavigationStack` combination was
+locatable), but the circumstantial evidence points at a timing issue,
+not a structural one: the test's `composer.waitForExistence` only
+proves the composer *exists*, not that `RootView`'s pairing→Chat
+crossfade (`RunyxApp.swift`'s `.animation(.easeInOut(duration: 0.24),
+value: viewModel.paired)`) and the async data that lands in the same
+narrow window (`RunyxViewModel.loadModels()`/`whoami()`, both kicked
+off the moment pairing succeeds) have actually finished settling
+before the screenshot is taken.
+
+Fixed, cheaply and conservatively: a one-second `Thread.sleep` in the
+UI test right before the screenshot, after the composer is confirmed
+present. This is insurance against a screenshot timing artifact, not a
+change to any app code — the actual `RootTabView`/`ChatView` structure
+(`Tab(_:systemImage:content:)`, each tab with its own `NavigationStack`)
+is left as Apple's own standard pattern for this API, not
+restructured speculatively without real evidence it's wrong. If the
+duplicate rendering shows up again in the next screenshot with this
+settle delay in place, that would actually point at a real structural
+bug worth digging into properly (at that point, from a real Mac, since
+this sandbox has no interactive debugger to inspect the live view
+hierarchy with).
