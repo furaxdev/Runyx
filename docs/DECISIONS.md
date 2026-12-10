@@ -1859,3 +1859,44 @@ making glass render at all, so this is a cohesion trade-off, not a
 feature loss). Genuinely not certain this is the actual root cause
 without being able to inspect the live view hierarchy -- the next
 Simulator screenshot is the real test, not this reasoning.
+
+## 2026-12-10 — Removing GlassEffectContainer didn't fix it either: the bug is in the screenshot capture, not the app
+
+Same result, pixel-for-pixel, with `GlassEffectContainer` removed as
+without it. Two different app-code theories, two real pushes, zero
+change in a bug that's otherwise perfectly reproducible and stable —
+that's strong evidence the duplicate rendering isn't actually in this
+app's views at all.
+
+The distinguishing fact that was there all along: the *pairing*
+screen's screenshot (the "Boot a Simulator and screenshot the app"
+step, 2026-12-09) is taken via `xcrun simctl io screenshot` — a real
+framebuffer grab — and never once showed this duplication, across every
+run this session. The *paired-chat* screenshot, the one that keeps
+showing it, is taken via `app.screenshot()` from inside the XCUITest —
+XCUITest's own snapshot API, which does not read the real framebuffer
+the same way. Two different capture mechanisms, only one of them
+broken, on the exact same Simulator, same OS, same Liquid Glass
+materials. That points squarely at `app.screenshot()` itself —
+plausibly a real bug in how iOS 26's Liquid Glass (Metal-rendered
+backdrop materials) gets flattened by XCUITest's view-hierarchy-replay
+snapshot path, as opposed to how `simctl io screenshot` reads the
+compositor's actual output.
+
+Fixed by switching capture mechanisms rather than continuing to guess
+at app-code changes: `PairingFlowUITests.swift` no longer calls
+`app.screenshot()` at all. It writes a sentinel file
+(`/tmp/runyx_ui_test_ready`) once the Chat screen is confirmed, then
+sleeps a few seconds. `ci.yml`'s UI-test step now runs `xcodebuild
+test` in the background, polls for that sentinel, and captures the
+real framebuffer with `xcrun simctl io screenshot` — the same
+proven-good mechanism already used for the pairing screen — before
+`wait`-ing on the test to actually finish (so the step's own exit code
+still reflects whether the test passed or failed, not just whether the
+screenshot was taken).
+
+If this *still* shows duplication, that would be real, new evidence
+the bug lives in the app after all (or in the Simulator's own
+compositor, independent of which capture API is used) — at that point
+worth flagging to Furax as something to check interactively on a real
+Mac, rather than continuing to guess blind from this sandbox.

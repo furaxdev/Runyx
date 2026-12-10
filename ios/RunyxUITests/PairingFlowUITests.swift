@@ -18,7 +18,7 @@ final class PairingFlowUITests: XCTestCase {
     /// more robust here than threading a value through xcodebuild's
     /// test-launch environment plumbing.
     private static let pairingURLPath = "/tmp/runyx_pairing_url.txt"
-    private static let screenshotPath = "/tmp/runyx-paired-chat-screenshot.png"
+    private static let readySentinelPath = "/tmp/runyx_ui_test_ready"
 
     func testPairWithRealRunyxServe() throws {
         let pairingURL = try String(contentsOfFile: Self.pairingURLPath, encoding: .utf8)
@@ -48,19 +48,21 @@ final class PairingFlowUITests: XCTestCase {
             "expected the Chat screen after pairing -- still on the pairing screen means pairing failed"
         )
 
-        // `composer.waitForExistence` only proves the element exists,
-        // not that RootView's pairing-to-RootTabView crossfade
-        // (RunyxApp.swift's `.animation(.easeInOut(duration: 0.24),
-        // value: viewModel.paired)`) and the Models/Settings data
-        // loaded alongside it (RunyxViewModel.loadModels/whoami) have
-        // actually finished settling -- a screenshot taken right on
-        // existence showed real but transient layout artifacts
-        // (duplicated composer/tab-bar rendering) from catching that
-        // mid-animation. A short pause here is cheap insurance against
-        // that, not a fix for app logic.
+        // `app.screenshot()` (XCUITest's own snapshot API, which does not
+        // grab the real framebuffer the way `xcrun simctl io screenshot`
+        // does) showed real, reproducible duplicate rendering of Liquid
+        // Glass content here -- unchanged across two different app-code
+        // fixes (removing the settle-timing gap, removing
+        // GlassEffectContainer; see docs/DECISIONS.md's 2026-12-10
+        // entries), which is strong evidence the bug is in that capture
+        // path itself, not in this app's views: the *pairing* screen's
+        // own screenshot, taken via the real framebuffer grab in the CI
+        // script, never showed this. So this test doesn't call
+        // `app.screenshot()` at all -- it signals readiness via a
+        // sentinel file and waits, letting the CI script take the real
+        // screenshot the same proven-good way in the meantime.
         Thread.sleep(forTimeInterval: 1)
-
-        let screenshot = app.screenshot()
-        try screenshot.pngRepresentation.write(to: URL(fileURLWithPath: Self.screenshotPath))
+        try? "ready".write(toFile: Self.readySentinelPath, atomically: true, encoding: .utf8)
+        Thread.sleep(forTimeInterval: 5)
     }
 }

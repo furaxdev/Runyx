@@ -507,11 +507,9 @@ jobs:
         # A real XCUITest (ios/RunyxUITests/PairingFlowUITests.swift):
         # types the real pairing URL above into the real pairing
         # screen, taps the real "Pair" button, and confirms the real
-        # Chat screen appears -- then writes a screenshot of it to
-        # /tmp/runyx-paired-chat-screenshot.png. The first real,
-        # automated, end-to-end proof that pairing actually works, not
-        # just that `parsePairingURL` unit-tests pass or that the app
-        # compiles.
+        # Chat screen appears. The first real, automated, end-to-end
+        # proof that pairing actually works, not just that
+        # `parsePairingURL` unit-tests pass or that the app compiles.
         # Unlike the two build-only steps elsewhere in this job,
         # CODE_SIGNING_ALLOWED=NO is deliberately NOT passed here: a
         # real device build has no certificate to sign with at all, but
@@ -522,11 +520,34 @@ jobs:
         # caused the first real run of this test to fail with "Timed
         # out while launching application via Xcode" (see
         # docs/DECISIONS.md).
+        #
+        # The screenshot is NOT taken via `app.screenshot()` inside the
+        # test -- that API showed real, reproducible duplicate
+        # rendering of Liquid Glass content unrelated to anything in
+        # this app's own views (see docs/DECISIONS.md's 2026-12-10
+        # entries). Instead, the test signals readiness via a sentinel
+        # file and waits; this step runs xcodebuild in the background,
+        # polls for that sentinel, and captures the real framebuffer
+        # with `xcrun simctl io screenshot` -- the same proven-good
+        # mechanism the Simulator-screenshot step above already uses.
         working-directory: ios
         run: |
+          rm -f /tmp/runyx_ui_test_ready
           xcodebuild test -project Runyx.xcodeproj -scheme Runyx \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
-            -only-testing:RunyxUITests/PairingFlowUITests/testPairWithRealRunyxServe
+            -only-testing:RunyxUITests/PairingFlowUITests/testPairWithRealRunyxServe &
+          test_pid=$!
+
+          for i in $(seq 1 90); do
+            if [ -f /tmp/runyx_ui_test_ready ]; then
+              echo "UI test signaled ready; capturing the real framebuffer"
+              xcrun simctl io "$SIM_UDID" screenshot /tmp/runyx-paired-chat-screenshot.png
+              break
+            fi
+            sleep 2
+          done
+
+          wait "$test_pid"
       - name: Upload the paired-chat screenshot
         uses: actions/upload-artifact@v4
         with:
