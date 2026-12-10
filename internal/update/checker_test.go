@@ -125,3 +125,23 @@ func TestCheckerStopEndsTheBackgroundLoop(t *testing.T) {
 		t.Errorf("expected the check loop to stop after Stop(), calls went from %d to %d", after, calls.Load())
 	}
 }
+
+func TestDisabledCheckerNeverChecks(t *testing.T) {
+	var calls atomic.Int32
+	c := NewChecker("0.1.0")
+	c.Disabled = true
+	c.Interval = time.Millisecond
+	c.CheckFunc = func(_ *http.Client) (string, string, error) {
+		calls.Add(1)
+		return "v0.2.0", "", nil
+	}
+	c.Start(context.Background())
+	defer c.Stop()
+	time.Sleep(20 * time.Millisecond)
+	if n := calls.Load(); n != 0 {
+		t.Errorf("disabled checker made %d checks, want 0", n)
+	}
+	if res := c.Result(); !res.Disabled || res.UpdateAvailable {
+		t.Errorf("Result() = %+v, want Disabled and no update", res)
+	}
+}

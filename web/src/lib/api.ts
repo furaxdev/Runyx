@@ -43,6 +43,7 @@ export interface UpdateCheckResult {
   download_url?: string;
   checked_at: string;
   error?: string;
+  disabled?: boolean;
 }
 
 export interface GPUSaverStatus {
@@ -170,6 +171,10 @@ export const api = {
       body: JSON.stringify({ Title: title }),
     }).then((r) => {
       if (!r.ok) throw new Error(`rename failed: HTTP ${r.status}`);
+    }),
+  deleteConversation: (id: string) =>
+    fetch(`/api/runyx/conversations/${id}`, { method: "DELETE" }).then((r) => {
+      if (!r.ok) throw new Error(`delete failed: HTTP ${r.status}`);
     }),
   exportConversation: (id: string, format: "markdown" | "json" = "markdown") =>
     fetch(`/api/runyx/conversations/${id}/export?format=${format}`).then(async (r) => {

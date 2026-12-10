@@ -81,7 +81,12 @@
     <h2>About</h2>
     {#if updateInfo}
       <p class="version-row">Current version: {updateInfo.current_version}</p>
-      {#if updateInfo.update_available}
+      {#if updateInfo.disabled}
+        <p class="version-row muted">
+          Automatic update checks are off. Turn them on with <code>update_check = true</code> in
+          config.toml, or run <code>runyx update</code>.
+        </p>
+      {:else if updateInfo.update_available}
         <div class="update-banner">
           <span>Runyx {updateInfo.latest_version} is available.</span>
           {#if updateInfo.download_url}

@@ -130,6 +130,21 @@
     await refreshConversations();
   }
 
+  async function deleteConversation(id: string) {
+    try {
+      await api.deleteConversation(id);
+    } catch (err) {
+      alert(`Delete failed: ${err}`);
+      return;
+    }
+    if (activeId === id) {
+      activeId = null;
+      messages = [];
+      view = "home";
+    }
+    await refreshConversations();
+  }
+
   function onTab(v: "home" | "models" | "agent") {
     view = v;
     if (v === "home" && activeId) view = "chat";
@@ -248,6 +263,7 @@
     onTogglePin={togglePin}
     onOpenDownloads={() => (view = "models")}
     onRename={renameConversation}
+    onDelete={deleteConversation}
     {reduceMotion}
   />
 

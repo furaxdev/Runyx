@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/furaxdev/runyx/internal/authctx"
@@ -130,6 +131,24 @@ func TestRenameOverHTTP(t *testing.T) {
 	}
 }
 
+func TestDeleteConversationOverHTTP(t *testing.T) {
+	mux, hist := newTestMux(t)
+	conv, _ := hist.NewConversation("t", "m", "")
+	hist.AddMessage(conv.ID, "", "main", "user", "quokkaword")
+
+	rec := doJSON(t, mux, "DELETE", "/api/runyx/conversations/"+conv.ID, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if hits, _ := hist.Search("quokkaword", 10); len(hits) != 0 {
+		t.Errorf("search after delete returned %d hits", len(hits))
+	}
+	rec = doJSON(t, mux, "DELETE", "/api/runyx/conversations/"+conv.ID, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("second delete: status %d, want 404", rec.Code)
+	}
+}
+
 func TestRenameRejectsEmptyTitle(t *testing.T) {
 	mux, hist := newTestMux(t)
 	conv, _ := hist.NewConversation("Keep me", "m", "")
@@ -192,6 +211,47 @@ func TestAttachmentUploadTextFile(t *testing.T) {
 	}
 	if resp.Text == "" {
 		t.Error("expected non-empty converted text")
+	}
+}
+
+func TestTempPatternKeepsOnlyTheExtension(t *testing.T) {
+	cases := map[string]string{
+		"Q3 layoffs - Alice.md":  "runyx-upload-*.md",
+		"report.PDF":             "runyx-upload-*.PDF",
+		"../../etc/passwd":       "runyx-upload-*",
+		`C:\Users\bob\diary.txt`: "runyx-upload-*.txt",
+		"weird.t x t":            "runyx-upload-*",
+		"noext":                  "runyx-upload-*",
+		"":                       "runyx-upload-*",
+	}
+	for in, want := range cases {
+		if got := tempPattern("runyx-upload-", in); got != want {
+			t.Errorf("tempPattern(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAttachmentUploadWithSensitiveNameStillConverts(t *testing.T) {
+	mux, _ := newTestMux(t)
+
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	part, _ := w.CreateFormFile("file", "Q3 layoffs - Alice.md")
+	part.Write([]byte("# Plan\n\nconfidential"))
+	w.Close()
+
+	req := httptest.NewRequest("POST", "/api/runyx/attachments", &buf)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	var resp AttachmentResponse
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if resp.Kind != "text" || resp.FileName != "Q3 layoffs - Alice.md" || !strings.Contains(resp.Text, "confidential") {
+		t.Errorf("resp = %+v", resp)
 	}
 }
 
@@ -269,5 +329,25 @@ func TestUpdateCheckWithNoCheckerConfiguredReturnsZeroValue(t *testing.T) {
 	}
 	if res.UpdateAvailable {
 		t.Error("expected UpdateAvailable to be false with no checker configured, never a guess")
+	}
+	if !res.Disabled {
+		t.Error("expected Disabled with no checker configured")
+	}
+}
+
+func TestUpdateCheckReportsDisabledChecker(t *testing.T) {
+	checker := update.NewChecker("0.1.0")
+	checker.Disabled = true
+	mux := http.NewServeMux()
+	s := &Server{}
+	s.RegisterRunyx(mux, &RunyxExtras{UpdateChecker: checker})
+
+	rec := doJSON(t, mux, "GET", "/api/runyx/update", nil)
+	var res update.CheckResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !res.Disabled || res.UpdateAvailable || res.CurrentVersion != "0.1.0" {
+		t.Errorf("got %+v, want disabled result carrying the current version", res)
 	}
 }

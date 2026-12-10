@@ -74,7 +74,7 @@ func (c *Client) Search(ctx context.Context, query string, maxResults int) ([]Re
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Runyx/0.1; +https://github.com/furaxdev/runyx)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0")
 
 	resp, err := c.client().Do(req)
 	if err != nil {

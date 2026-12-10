@@ -22,7 +22,7 @@ type Store struct {
 // Open opens (creating if needed) the history database under dataDir.
 func Open(dataDir string) (*Store, error) {
 	path := filepath.Join(dataDir, "runyx.db")
-	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
+	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=secure_delete(1)")
 	if err != nil {
 		return nil, fmt.Errorf("open history db: %w", err)
 	}
@@ -31,6 +31,9 @@ func Open(dataDir string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate history db: %w", err)
 	}
+	// Best-effort: FTS5 builds without secure-delete keep deleted terms
+	// in index segments until the next merge.
+	_, _ = db.Exec(`INSERT INTO messages_fts(messages_fts, rank) VALUES('secure-delete', 1)`)
 	if err := s.migrateProjects(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate projects/memory: %w", err)

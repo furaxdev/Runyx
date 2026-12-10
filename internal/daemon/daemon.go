@@ -170,6 +170,7 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 	d.Plugins = plugin.NewManager()
 	d.Scheduler = automation.NewScheduler()
 	d.UpdateChecker = update.NewChecker(version.Version)
+	d.UpdateChecker.Disabled = !cfg.UpdateCheck
 
 	d.Approvals = approval.NewQueue()
 	modes, err := approval.OpenModeStore(cfg.DataDir)
@@ -237,7 +238,9 @@ func (d *Daemon) StartEvictionLoop(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
 	d.stopEviction = cancel
 	d.Scheduler.Start()
-	d.UpdateChecker.Start(ctx)
+	if !d.UpdateChecker.Disabled {
+		d.UpdateChecker.Start(ctx)
+	}
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
