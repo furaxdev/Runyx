@@ -275,7 +275,7 @@ func (e *RunyxExtras) handleAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	tmp, err := os.CreateTemp("", "runyx-upload-*-"+sanitizeBase(header.Filename))
+	tmp, err := os.CreateTemp("", tempPattern("runyx-upload-", header.Filename))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -361,14 +361,19 @@ func convertRenamed(tmpPath, originalName string) (convert.Result, error) {
 	return res, err
 }
 
-func sanitizeBase(name string) string {
-	name = filepath.Base(name)
-	return strings.Map(func(r rune) rune {
-		if r == '/' || r == '\\' || r == '\x00' {
-			return '_'
+// tempPattern names an upload's temp file after its extension only, so the
+// original filename never shows up in the shared temp dir.
+func tempPattern(prefix, name string) string {
+	ext := filepath.Ext(filepath.Base(strings.ReplaceAll(name, "\\", "/")))
+	if len(ext) < 2 || len(ext) > 16 {
+		return prefix + "*"
+	}
+	for _, r := range ext[1:] {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return prefix + "*"
 		}
-		return r
-	}, name)
+	}
+	return prefix + "*" + ext
 }
 
 func nonEmpty(s string) []string {

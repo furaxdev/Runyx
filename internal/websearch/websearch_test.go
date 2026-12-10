@@ -115,3 +115,16 @@ func TestAsContextBlockEmptyForNoResults(t *testing.T) {
 		t.Errorf("expected empty block for no results, got %q", got)
 	}
 }
+
+func TestSearchSendsGenericUserAgent(t *testing.T) {
+	var ua string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua = r.Header.Get("User-Agent")
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL}
+	_, _ = c.Search(context.Background(), "q", 1)
+	if ua == "" || strings.Contains(strings.ToLower(ua), "runyx") || strings.Contains(ua, "github.com") {
+		t.Errorf("User-Agent %q identifies Runyx", ua)
+	}
+}

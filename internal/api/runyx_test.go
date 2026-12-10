@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/furaxdev/runyx/internal/authctx"
@@ -210,6 +211,47 @@ func TestAttachmentUploadTextFile(t *testing.T) {
 	}
 	if resp.Text == "" {
 		t.Error("expected non-empty converted text")
+	}
+}
+
+func TestTempPatternKeepsOnlyTheExtension(t *testing.T) {
+	cases := map[string]string{
+		"Q3 layoffs - Alice.md":  "runyx-upload-*.md",
+		"report.PDF":             "runyx-upload-*.PDF",
+		"../../etc/passwd":       "runyx-upload-*",
+		`C:\Users\bob\diary.txt`: "runyx-upload-*.txt",
+		"weird.t x t":            "runyx-upload-*",
+		"noext":                  "runyx-upload-*",
+		"":                       "runyx-upload-*",
+	}
+	for in, want := range cases {
+		if got := tempPattern("runyx-upload-", in); got != want {
+			t.Errorf("tempPattern(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAttachmentUploadWithSensitiveNameStillConverts(t *testing.T) {
+	mux, _ := newTestMux(t)
+
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	part, _ := w.CreateFormFile("file", "Q3 layoffs - Alice.md")
+	part.Write([]byte("# Plan\n\nconfidential"))
+	w.Close()
+
+	req := httptest.NewRequest("POST", "/api/runyx/attachments", &buf)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	var resp AttachmentResponse
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if resp.Kind != "text" || resp.FileName != "Q3 layoffs - Alice.md" || !strings.Contains(resp.Text, "confidential") {
+		t.Errorf("resp = %+v", resp)
 	}
 }
 

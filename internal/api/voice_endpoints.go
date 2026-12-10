@@ -54,7 +54,7 @@ func (v *VoiceExtras) handleTranscribe(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	tmp, err := os.CreateTemp("", "runyx-voice-*-"+sanitizeBase(header.Filename))
+	tmp, err := os.CreateTemp("", tempPattern("runyx-voice-", header.Filename))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
