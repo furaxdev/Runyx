@@ -13,7 +13,6 @@ import { layoutFlex, insetRect } from "../layout/flex.js";
 import { drawBox } from "../widgets/box.js";
 import { TextBuffer, drawTextInput } from "../widgets/textinput.js";
 import { drawLine } from "../widgets/text.js";
-import { drawMascot, MASCOT_COLS, MASCOT_ROWS, MASCOT_TICK_MS, reducedMotionFromEnv } from "../mascot/render.js";
 import { ZoneRegistry } from "../widgets/zones.js";
 import { clampScroll, scrollBy, scrollToEnd, visibleRange, type RowHeights } from "../layout/scroll.js";
 type VisibleRow = ReturnType<typeof visibleRange>[number];
@@ -169,15 +168,6 @@ export async function runChatScreen(terminal: Terminal, client: RunyxClient, opt
       if (mid) col = screen.writeText(row, col, mid, { fg: theme.accentContrast, bg: theme.accent });
       if (after) screen.writeText(row, col, after, { fg: theme.text });
     }
-    // Welcome screen: before the first message, the mascot waits at rest
-    // in the middle of the empty conversation -- the only place the TUI
-    // shows it.
-    if (turns.length === 0 && !streaming && inner.width >= MASCOT_COLS && inner.height >= MASCOT_ROWS + 2) {
-      const top = inner.row + Math.floor((inner.height - MASCOT_ROWS - 2) / 2);
-      drawMascot(screen, top, inner.col + Math.floor((inner.width - MASCOT_COLS) / 2), "idle", Date.now(), theme.background, reducedMotion);
-      const hello = "Bienvenue dans Runyx";
-      drawLine(screen, inner, top + MASCOT_ROWS + 1, " ".repeat(Math.max(0, Math.floor((inner.width - hello.length) / 2))) + hello, { fg: theme.textMuted });
-    }
     drawBox(screen, body!, { borderFg: theme.border });
     lastFlat = flat;
     lastInner = inner;
@@ -193,11 +183,6 @@ export async function runChatScreen(terminal: Terminal, client: RunyxClient, opt
   }
 
   terminal.setDrawFn(draw);
-  const reducedMotion = reducedMotionFromEnv();
-  // Redraws only while the welcome mascot is on screen (it blinks).
-  const mascotTick = setInterval(() => {
-    if (turns.length === 0 && !streaming) terminal.requestRender();
-  }, MASCOT_TICK_MS);
 
   function stop(): void {
     abortController?.abort();
@@ -289,7 +274,6 @@ export async function runChatScreen(terminal: Terminal, client: RunyxClient, opt
         terminal.off("key", onKey);
         terminal.off("mouse", onMouse);
         terminal.off("resize", onResize);
-        clearInterval(mascotTick);
         resolve();
         return;
       }

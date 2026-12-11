@@ -197,9 +197,9 @@ runs a command…), a raised hand while an approval waits for you,
 celebrating for 4 s when the turn is done, and frowning when it failed.
 The simple chat keeps its plain typing dots; its home screen only shows
 the mascot at rest (asleep when the PC can't be reached).
-The TUI only shows it on the welcome screen of a new chat (the Code
-screen there uses a one-line status instead); `RUNYX_TUI_REDUCED_MOTION=1`
-freezes it. After editing
+The TUI only shows it inside a Code session you opened or just launched
+(Ctrl+K → Code), beside the transcript; the chat, the dashboard and the
+other screens have none. `RUNYX_TUI_REDUCED_MOTION=1` freezes it. After editing
 `mascot/*.svg`, run `go generate ./internal/mascot` and `scripts/build-ui.sh`.
 
 ### Runyx Code (sessions de code pilotables depuis le téléphone)
