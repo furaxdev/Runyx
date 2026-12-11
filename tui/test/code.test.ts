@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { RunyxClient } from "../src/api/client.js";
 import type { CodeSession } from "../src/api/types.js";
-import { pendingApproval, sessionCaption, sessionMascot, transcript } from "../src/code/model.js";
+import { pendingApproval, sessionCaption, transcript } from "../src/code/model.js";
 
 function session(over: Partial<CodeSession> = {}): CodeSession {
   return {
@@ -21,16 +21,6 @@ function session(over: Partial<CodeSession> = {}): CodeSession {
 }
 
 describe("Code screen model", () => {
-  test("the mascot follows the daemon's state; done lasts 4 s", () => {
-    const at = Date.parse("2026-01-01T00:00:00Z");
-    expect(sessionMascot(session({ mascot: "thinking" }), at)).toBe("thinking");
-    expect(sessionMascot(session({ mascot: "working", mascot_tool: "read_file" }), at)).toBe("working");
-    expect(sessionMascot(session({ mascot: "waiting" }), at)).toBe("idle");
-    expect(sessionMascot(session({ mascot: "done", mascot_since: "2026-01-01T00:00:00Z" }), at + 3000)).toBe("done");
-    expect(sessionMascot(session({ mascot: "done", mascot_since: "2026-01-01T00:00:00Z" }), at + 5000)).toBe("idle");
-    expect(sessionMascot(session({ mascot: "error" }), at)).toBe("error");
-  });
-
   test("captions name the tool at work and the wait", () => {
     expect(sessionCaption(session({ mascot: "working", mascot_tool: "run_command" }))).toBe("Lance une commande…");
     expect(sessionCaption(session({ mascot: "working", mascot_tool: "other" }))).toBe("Travaille…");

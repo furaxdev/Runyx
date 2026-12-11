@@ -1,24 +1,7 @@
 // Pure helpers behind the Code screen, kept apart from the terminal so
-// they can be tested: what the mascot shows for a session, its caption,
-// and the transcript as plain lines.
+// they can be tested: what the session is doing (a short caption), its
+// pending approval, and the transcript as plain lines.
 import type { CodeEvent, CodeSession } from "../api/types.js";
-import type { MascotState } from "../mascot/render.js";
-
-/** "done" lasts 4 s after a turn (same rule as iOS and the web UI). */
-export const DONE_FOR_MS = 4000;
-
-export function sessionMascot(s: CodeSession, nowMs: number): MascotState {
-  switch (s.mascot) {
-    case "thinking":
-    case "working":
-    case "error":
-      return s.mascot;
-    case "done":
-      return nowMs - Date.parse(s.mascot_since) < DONE_FOR_MS ? "done" : "idle";
-    default:
-      return "idle";
-  }
-}
 
 const TOOL_CAPTION: Record<string, string> = {
   read_file: "Lit un fichier…",
@@ -35,7 +18,7 @@ export function sessionCaption(s: CodeSession): string {
     case "working":
       return TOOL_CAPTION[s.mascot_tool ?? ""] ?? "Travaille…";
     case "waiting":
-      return "✋ Attend ta validation";
+      return "Attend ta validation";
     case "error":
       return "Le tour a échoué";
     default:
@@ -86,7 +69,7 @@ export function transcript(s: CodeSession): TranscriptLine[] {
         out.push({ text: ev.text, tone: "assistant" });
         break;
       case "tool":
-        out.push({ text: `  ⚙ ${ev.text}`, tone: "tool" });
+        out.push({ text: `  > ${ev.text}`, tone: "tool" });
         break;
       case "approval":
         out.push({ text: `? ${ev.text}`, tone: "approval" });

@@ -6,7 +6,7 @@
   import { codeApi, sessionMascot, type CodeSession, type RegistryModel } from "../api";
   import Mascot from "../Mascot.svelte";
   import CodeSessionView from "./CodeSessionView.svelte";
-  import { Plus, Trash2, Star } from "../icons";
+  import { Plus, Trash2, Star, Hand } from "../icons";
 
   export let installedModels: RegistryModel[] = [];
   export let model = "";
@@ -125,7 +125,7 @@
                       <span class="sub">{subtitle(s)}</span>
                     </span>
                     {#if s.status === "waiting"}
-                      <span class="hand" title="Vous attend" aria-label="Vous attend">✋</span>
+                      <span class="hand" title="Vous attend" aria-label="Vous attend"><Hand size={18} aria-hidden="true" /></span>
                     {:else if s.status === "running" || s.mascot === "error"}
                       <Mascot state={sessionMascot(s, now)} size={24} />
                     {/if}
@@ -242,7 +242,8 @@
     text-overflow: ellipsis;
   }
   .hand {
-    font-size: 1.1rem;
+    display: inline-flex;
+    color: var(--accent);
   }
   .icon {
     background: none;

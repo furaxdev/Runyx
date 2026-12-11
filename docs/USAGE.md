@@ -193,11 +193,13 @@ The animated mascot belongs to **Runyx Code**: in a code session it shows
 exactly what the session is doing, as the daemon reports it (`mascot`,
 `mascot_tool`, `mascot_since` on each session) — thinking while the model
 answers, working while a tool runs (the caption names it: reads a file,
-runs a command…), a raised hand ✋ while an approval waits for you,
+runs a command…), a raised hand while an approval waits for you,
 celebrating for 4 s when the turn is done, and frowning when it failed.
 The simple chat keeps its plain typing dots; its home screen only shows
 the mascot at rest (asleep when the PC can't be reached).
-`RUNYX_TUI_REDUCED_MOTION=1` freezes it in the TUI. After editing
+The TUI only shows it on the welcome screen of a new chat (the Code
+screen there uses a one-line status instead); `RUNYX_TUI_REDUCED_MOTION=1`
+freezes it. After editing
 `mascot/*.svg`, run `go generate ./internal/mascot` and `scripts/build-ui.sh`.
 
 ### Runyx Code (sessions de code pilotables depuis le téléphone)

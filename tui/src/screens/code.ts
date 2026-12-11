@@ -1,6 +1,6 @@
 // Runyx Code screen: the sessions that run on this PC (same daemon API
 // as the phone's Code tab and the web UI), a session followed live with
-// the daemon's long poll, its approvals, and the mascot that shows what
+// the daemon's long poll, its approvals, and a status line saying what
 // the session is doing right now. This TUI is the PC (admin), so it may
 // allow any request, needs_pc ones included.
 //
@@ -16,8 +16,7 @@ import { drawLine, wrapText } from "../widgets/text.js";
 import { TextBuffer, drawTextInput } from "../widgets/textinput.js";
 import type { RunyxClient } from "../api/client.js";
 import type { CodeSession } from "../api/types.js";
-import { drawMascot, MASCOT_COLS, MASCOT_ROWS, MASCOT_TICK_MS, reducedMotionFromEnv } from "../mascot/render.js";
-import { pendingApproval, sessionCaption, sessionMascot, statusLabel, transcript, type TranscriptLine } from "../code/model.js";
+import { pendingApproval, sessionCaption, statusLabel, transcript, type TranscriptLine } from "../code/model.js";
 
 const LIST_REFRESH_MS = 3000;
 
@@ -28,7 +27,6 @@ export interface CodeScreenOptions {
 type Mode = "list" | "new" | "session";
 
 export async function runCodeScreen(terminal: Terminal, client: RunyxClient, opts: CodeScreenOptions): Promise<{ action: "back" }> {
-  const reducedMotion = reducedMotionFromEnv();
   const input = new TextBuffer();
   let mode: Mode = "list";
   let enabled: boolean | null = null;
@@ -133,8 +131,7 @@ export async function runCodeScreen(terminal: Terminal, client: RunyxClient, opt
         lastPinned = s.pinned;
       }
       const sel = i === selected;
-      const badge = s.status === "waiting" ? " ✋" : s.status === "running" ? " ●" : s.mascot === "error" ? " !" : "";
-      const line = `${sel ? ">" : " "} ${s.title}${badge}  — ${statusLabel(s)}${s.preview ? ` · ${s.preview}` : ""}`;
+      const line = `${sel ? ">" : " "} ${s.title}  — ${statusLabel(s)}${s.preview ? ` · ${s.preview}` : ""}`;
       drawLine(screen, inner, row++, line, { fg: s.status === "waiting" ? theme.warning : theme.text, bg: sel ? theme.surfaceElevated : null }, true);
     });
     drawLine(screen, inner, footer, status || "↑/↓ choisir  Entrée ouvrir  n nouvelle  p épingler  Suppr supprimer  Esc retour", {
@@ -156,28 +153,18 @@ export async function runCodeScreen(terminal: Terminal, client: RunyxClient, opt
 
   function drawSession(screen: Screen, inner: Rect, s: CodeSession): void {
     const theme = terminal.theme;
-    const now = Date.now();
     const footerRow = inner.row + inner.height - 1;
     const inputRow = footerRow - 2;
-    const showMascot = inner.width >= MASCOT_COLS + 30 && inner.height >= MASCOT_ROWS + 5;
-    const textWidth = showMascot ? inner.width - MASCOT_COLS - 2 : inner.width;
 
     drawLine(screen, inner, inner.row, `${s.project || "Dossier racine"} · ${s.model}`, { fg: theme.textMuted }, true);
 
-    // Mascot panel, top right: the session's exact state from the daemon.
     const caption = sessionCaption(s);
-    if (showMascot) {
-      const col = inner.col + inner.width - MASCOT_COLS;
-      drawMascot(screen, inner.row + 1, col, sessionMascot(s, now), now, theme.background, reducedMotion);
-      const capRect: Rect = { row: inner.row + 1 + MASCOT_ROWS, col: col - 2, width: MASCOT_COLS + 2, height: 2 };
-      wrapText(caption, capRect.width).slice(0, 2).forEach((l, i) => drawLine(screen, capRect, capRect.row + i, l, { fg: s.mascot === "waiting" ? theme.warning : theme.textMuted }));
-    }
 
     // Transcript, bottom-aligned, scrollable with Up/Down.
-    const area: Rect = { row: inner.row + 2, col: inner.col, width: textWidth, height: Math.max(1, inputRow - inner.row - 3) };
+    const area: Rect = { row: inner.row + 2, col: inner.col, width: inner.width, height: Math.max(1, inputRow - inner.row - 3) };
     const wrapped: TranscriptLine[] = [];
     for (const l of transcript(s)) for (const w of l.text === "" ? [""] : wrapText(l.text, area.width)) wrapped.push({ text: w, tone: l.tone });
-    if (!showMascot && caption) wrapped.push({ text: caption, tone: "approval" });
+    if (caption) wrapped.push({ text: caption, tone: s.mascot === "error" ? "error" : "approval" });
     const maxUp = Math.max(0, wrapped.length - area.height);
     if (scrollUp > maxUp) scrollUp = maxUp;
     const start = Math.max(0, wrapped.length - area.height - scrollUp);
@@ -232,15 +219,11 @@ export async function runCodeScreen(terminal: Terminal, client: RunyxClient, opt
   const listTimer = setInterval(() => {
     if (mode === "list") void refreshList();
   }, LIST_REFRESH_MS);
-  const mascotTick = setInterval(() => {
-    if (mode === "session") terminal.requestRender();
-  }, MASCOT_TICK_MS);
 
   return new Promise((resolve) => {
     const finish = () => {
       follow?.abort();
       clearInterval(listTimer);
-      clearInterval(mascotTick);
       terminal.off("key", onKey);
       resolve({ action: "back" });
     };

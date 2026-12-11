@@ -5,7 +5,7 @@
   import { onDestroy, onMount, tick } from "svelte";
   import { codeApi, sessionMascot, sessionMascotCaption, type CodeEvent, type CodeSession } from "../api";
   import Mascot from "../Mascot.svelte";
-  import { ChevronRight, Square, SendHorizontal, Check, X, Wrench } from "../icons";
+  import { ChevronRight, Square, SendHorizontal, Check, X, Wrench, Hand } from "../icons";
 
   export let id: string;
   export let onBack: () => void;
@@ -134,7 +134,7 @@
   <div class="status" aria-live="polite">
     <Mascot state={mascot} size={40} label="Runyx" />
     <span class="muted">{caption || (session?.status === "error" && session.mascot === "error" ? "Le tour a échoué" : "")}</span>
-    {#if session?.mascot === "waiting"}<span class="hand" aria-label="Attend ta validation">✋</span>{/if}
+    {#if session?.mascot === "waiting"}<span class="hand" aria-label="Attend ta validation"><Hand size={18} aria-hidden="true" /></span>{/if}
   </div>
 
   {#if error}<p class="error">{error}</p>{/if}
@@ -292,7 +292,8 @@
     min-height: 44px;
   }
   .hand {
-    font-size: 1.1rem;
+    display: inline-flex;
+    color: var(--accent);
   }
   .composer {
     display: flex;
