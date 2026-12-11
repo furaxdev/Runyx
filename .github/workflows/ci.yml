@@ -499,6 +499,17 @@ jobs:
           echo "runyx serve never came up; log:" >&2
           cat runyx-serve.log >&2
           exit 1
+      - name: Build the UI test bundle (before minting the pairing code)
+        # Pairing codes are single-use and expire after 10 minutes, and a
+        # cold build-for-testing alone can take longer than that -- one
+        # real run minted its code at 05:57:44 and only started the test
+        # at 06:08:12, so pairing (correctly) refused the expired code.
+        # Building first means the code below is minted seconds before
+        # the test types it.
+        working-directory: ios
+        run: |
+          xcodebuild build-for-testing -project Runyx.xcodeproj -scheme Runyx \
+            -destination "platform=iOS Simulator,id=$SIM_UDID"
       - name: Fetch a real pairing URL from the running daemon
         # Rewrites the advertised host to 127.0.0.1: the daemon
         # auto-detects its own LAN IP for the host a real phone would
@@ -569,7 +580,7 @@ jobs:
         working-directory: ios
         run: |
           rm -f /tmp/runyx_ui_test_ready
-          xcodebuild test -project Runyx.xcodeproj -scheme Runyx \
+          xcodebuild test-without-building -project Runyx.xcodeproj -scheme Runyx \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -only-testing:RunyxUITests/PairingFlowUITests/testPairWithRealRunyxServe &
           test_pid=$!
