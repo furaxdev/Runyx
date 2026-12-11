@@ -68,9 +68,20 @@ struct PairingView: View {
                             .padding(.vertical, 6)
                     }
                     .buttonStyle(.glass)
-                    .disabled(manualCode.isEmpty)
+                    .disabled(manualCode.isEmpty || viewModel.isPairing)
+
+                    if viewModel.isPairing {
+                        ProgressView()
+                    }
                 }
                 .padding(.horizontal, 28)
+
+                if let notice = viewModel.pairingNotice {
+                    Label(notice, systemImage: "lock")
+                        .font(.footnote)
+                        .foregroundStyle(RunyxColor.textMuted)
+                        .padding(.horizontal, 28)
+                }
 
                 if let error = viewModel.pairingError {
                     Label(error, systemImage: "exclamationmark.triangle")

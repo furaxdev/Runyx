@@ -22,16 +22,13 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 
 	<!-- Runyx only ever talks to a paired PC on the user's own LAN,
-	     always over plain http:// (see docs/DECISIONS.md, item 23 --
-	     no TLS story for a device the user pairs on their own
-	     network). NSAllowsLocalNetworking permits cleartext HTTP
-	     specifically to local-network addresses (private RFC1918
-	     ranges, loopback, .local names, link-local) without opening
-	     up arbitrary internet cleartext traffic -- parsePairingURL in
-	     Models/PairedHost.swift is the actual enforcement (refuses to
-	     pair with anything outside those ranges in the first place);
-	     this ATS exception is what lets that already-validated
-	     connection through at the OS level. -->
+	     over HTTPS pinned to the PC's self-signed certificate
+	     fingerprint (see Networking/RunyxClient.swift).
+	     NSAllowsLocalNetworking exempts only local-network addresses
+	     (private ranges, loopback, .local names, link-local) from ATS,
+	     without relaxing it for internet hosts; parsePairingURL in
+	     Models/PairedHost.swift refuses to pair with anything outside
+	     those ranges in the first place. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
