@@ -484,9 +484,23 @@ jobs:
         working-directory: ios
         run: |
           mkdir -p "$HOME/Library/Application Support/runyx"
-          cat > "$HOME/Library/Application Support/runyx/config.toml" <<'EOF'
+          # agent_work_dir turns Runyx Code on; two demo projects and a
+          # few saved sessions give the Code screen screenshot something
+          # real to show (sessions are read from code_sessions.json).
+          mkdir -p "$HOME/runyx-projects/site-perso" "$HOME/runyx-projects/parser"
+          cat > "$HOME/Library/Application Support/runyx/config.toml" <<EOF
           listen_addr = "0.0.0.0:11535"
+          agent_work_dir = "$HOME/runyx-projects"
           EOF
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          cat > "$HOME/Library/Application Support/runyx/code_sessions.json" <<EOF
+          [
+           {"id":"cs_demo1","title":"Ajouter un mode sombre au site","project":"site-perso","model":"qwen2.5-coder-7b","status":"idle","pinned":true,"origin":"pc","preview":"C'est fait : le thème suit le réglage du système.","created_at":"$now","updated_at":"$now","version":3},
+           {"id":"cs_demo2","title":"Corriger les tests du parser","project":"parser","model":"qwen2.5-coder-7b","status":"idle","pinned":false,"origin":"iPhone","preview":"Les 12 tests passent maintenant.","created_at":"$now","updated_at":"$now","version":5},
+           {"id":"cs_demo3","title":"Expliquer la structure du projet","project":"","model":"qwen2.5-coder-7b","status":"error","pinned":false,"origin":"pc","preview":"arrêtée","created_at":"$now","updated_at":"$now","version":2}
+          ]
+          EOF
+          chmod 600 "$HOME/Library/Application Support/runyx/code_sessions.json"
           ./runyx-server serve > runyx-serve.log 2>&1 &
           echo "RUNYX_SERVE_PID=$!" >> "$GITHUB_ENV"
           for i in $(seq 1 30); do
@@ -579,7 +593,7 @@ jobs:
         # mechanism the Simulator-screenshot step above already uses.
         working-directory: ios
         run: |
-          rm -f /tmp/runyx_ui_test_ready
+          rm -f /tmp/runyx_ui_test_ready /tmp/runyx_ui_test_code_ready
           xcodebuild test-without-building -project Runyx.xcodeproj -scheme Runyx \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -only-testing:RunyxUITests/PairingFlowUITests/testPairWithRealRunyxServe &
@@ -606,13 +620,23 @@ jobs:
           if [ "$sentinel_seen" = "0" ]; then
             echo "::warning::the UI test's sentinel file never appeared within 20 minutes -- see if the test itself still passes below"
           fi
+          # Second capture: the test then opens Runyx Code and signals again.
+          for i in $(seq 1 60); do
+            if [ -f /tmp/runyx_ui_test_code_ready ]; then
+              xcrun simctl io "$SIM_UDID" screenshot /tmp/runyx-code-screenshot.png
+              break
+            fi
+            sleep 2
+          done
 
           wait "$test_pid"
       - name: Upload the paired-chat screenshot
         uses: actions/upload-artifact@v4
         with:
           name: runyx-ios-paired-chat-screenshot
-          path: /tmp/runyx-paired-chat-screenshot.png
+          path: |
+            /tmp/runyx-paired-chat-screenshot.png
+            /tmp/runyx-code-screenshot.png
           retention-days: 14
       - name: Stop the real runyx serve
         if: always()

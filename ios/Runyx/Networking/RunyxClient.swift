@@ -452,7 +452,7 @@ enum RunyxAPIError: LocalizedError {
 }
 
 extension RunyxClient {
-    private func send(_ path: String, method: String, body: [String: Any]? = nil) async throws -> Data {
+    func send(_ path: String, method: String, body: [String: Any]? = nil) async throws -> Data {
         var req = request(path, method: method)
         if let body {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)

@@ -9,7 +9,7 @@ struct MainShellView: View {
     @Bindable var viewModel: RunyxViewModel
 
     enum Screen: Hashable {
-        case chat, routines, models, desktop, settings
+        case chat, code, routines, models, desktop, settings
     }
 
     @State private var screen: Screen = .chat
@@ -72,6 +72,8 @@ struct MainShellView: View {
         switch screen {
         case .chat:
             ChatView(viewModel: viewModel)
+        case .code:
+            CodeView(viewModel: viewModel)
         case .routines:
             RoutinesView(viewModel: viewModel)
         case .models:

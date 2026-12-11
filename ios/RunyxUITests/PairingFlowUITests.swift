@@ -19,6 +19,7 @@ final class PairingFlowUITests: XCTestCase {
     /// test-launch environment plumbing.
     private static let pairingURLPath = "/tmp/runyx_pairing_url.txt"
     private static let readySentinelPath = "/tmp/runyx_ui_test_ready"
+    private static let codeReadySentinelPath = "/tmp/runyx_ui_test_code_ready"
 
     func testPairWithRealRunyxServe() throws {
         let pairingURL = try String(contentsOfFile: Self.pairingURLPath, encoding: .utf8)
@@ -100,6 +101,26 @@ final class PairingFlowUITests: XCTestCase {
         let newChat = app.buttons["New chat"]
         for _ in 0..<5 {
             if newChat.exists { newChat.tap() }
+            Thread.sleep(forTimeInterval: 1)
+        }
+
+        // Runyx Code: the CI daemon has agent_work_dir set and a few saved
+        // sessions, so this proves the screen decodes the PC's real API
+        // (pinned + recent sessions), then signals the CI script for a
+        // second real-framebuffer screenshot.
+        drawerButton.tap()
+        // By identifier: the home screen also has a "Code" suggestion chip.
+        let codeRow = app.buttons["drawer-Code"]
+        XCTAssertTrue(codeRow.waitForExistence(timeout: 5), "expected the drawer to list Code")
+        codeRow.tap()
+        XCTAssertTrue(app.staticTexts["Ajouter un mode sombre au site"].waitForExistence(timeout: 15), "expected the pinned demo session from the PC")
+        XCTAssertTrue(app.staticTexts["Corriger les tests du parser"].exists, "expected a recent demo session from the PC")
+        XCTAssertTrue(app.textFields["code-composer"].exists || app.textViews["code-composer"].exists, "expected the Nouvelle session composer")
+        Thread.sleep(forTimeInterval: 1)
+        try Data("ready".utf8).write(to: URL(fileURLWithPath: Self.codeReadySentinelPath))
+        let title = app.navigationBars["Code"]
+        for _ in 0..<5 {
+            if title.exists { title.tap() }
             Thread.sleep(forTimeInterval: 1)
         }
     }

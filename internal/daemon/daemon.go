@@ -18,6 +18,7 @@ import (
 	"github.com/furaxdev/runyx/internal/approval"
 	"github.com/furaxdev/runyx/internal/automation"
 	"github.com/furaxdev/runyx/internal/backend"
+	"github.com/furaxdev/runyx/internal/codesession"
 	"github.com/furaxdev/runyx/internal/colibri"
 	"github.com/furaxdev/runyx/internal/config"
 	"github.com/furaxdev/runyx/internal/desktopcontrol"
@@ -53,6 +54,10 @@ type Daemon struct {
 	// Scheduler itself is in-memory only, so NewHTTPServer re-schedules
 	// every enabled routine from here each time the daemon starts.
 	Routines *routines.Store
+
+	// Code holds Runyx Code sessions (nil when agent_work_dir is unset).
+	// Its Chat func is wired in NewHTTPServer, where the API server lives.
+	Code *codesession.Manager
 
 	// Transcriber and Vision are optional: nil when whisper.cpp / OCR
 	// aren't available, in which case the corresponding API endpoints
@@ -208,6 +213,12 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 	if cfg.AgentWorkDir != "" {
 		d.Agent = agent.New(agent.Policy{WorkDir: cfg.AgentWorkDir}, approvalAdapter(d.Approvals, d.Modes))
 		d.Agent.AuditLogDir = cfg.DataDir
+		code, err := codesession.Open(cfg.AgentWorkDir, cfg.DataDir, nil, d.Approvals, d.Modes)
+		if err != nil {
+			log.Printf("runyx: Runyx Code sessions disabled: %v", err)
+		} else {
+			d.Code = code
+		}
 	}
 	if cfg.InterpreterWorkDir != "" {
 		d.Interpreter = &interpreter.Interpreter{WorkDir: cfg.InterpreterWorkDir}

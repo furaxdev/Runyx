@@ -147,6 +147,30 @@ on its own.
 Phones paired with an earlier version must pair again (their pairing
 used plain HTTP and a long-lived token in the QR code).
 
+## Runyx Code sessions (2026-12-11)
+
+Code sessions let a paired phone drive a coding agent on the PC, so they
+reuse every existing guard rather than adding a new trust path:
+
+- **Confinement:** a session's project is `agent_work_dir` or one of its
+  direct, non-hidden subfolders (name validated, symlinks resolved). Every
+  tool path is resolved with symlinks (including the not-yet-existing tail
+  of a new file) and must stay inside the project; any `.git` component is
+  refused.
+- **Commands** go through `internal/agent` (deny-list, no privilege
+  escalation, snapshot/diff/undo, audit log, output secret redaction) and
+  the PC's permission mode; **file writes** always ask (the `write_file`
+  kind is never auto-approvable; plan mode refuses them).
+- **Phone approvals:** a paired device may decide only approvals that
+  belong to the session it names, only "once", and may never *allow* a
+  request flagged `needs_pc` (inline interpreter code, `agent.RiskOf`);
+  refusing is always possible. The permission mode stays PC-only.
+- `read_file` output is secret-redacted and capped (256 KiB, text only);
+  tool output fed back to the model is capped at 16 KiB.
+- Sessions persist to `code_sessions.json` with 0600; a turn interrupted
+  by a restart is marked as such and its approvals as expired, never
+  resumed silently.
+
 ## Still open
 
 - **No pinned hashes** for llama.cpp/colibri binaries or registry models

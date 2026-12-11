@@ -25,6 +25,9 @@ struct DrawerView: View {
                 row("Nouveau chat", icon: "square.and.pencil", selected: false) {
                     onSelect(.newChat)
                 }
+                row("Code", icon: "chevron.left.forwardslash.chevron.right", selected: screen == .code) {
+                    onSelect(.screen(.code))
+                }
                 row("Routines", icon: "clock.arrow.circlepath", selected: screen == .routines) {
                     onSelect(.screen(.routines))
                 }
@@ -86,5 +89,6 @@ struct DrawerView: View {
                 .background(selected ? RunyxColor.surfaceSunken : .clear, in: .rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("drawer-\(title)")
     }
 }

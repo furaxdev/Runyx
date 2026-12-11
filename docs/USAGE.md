@@ -187,6 +187,28 @@ Windows and macOS backends are implemented against each platform's real
 API but weren't run against a real display anywhere this was built —
 see docs/BLOCKED.md.
 
+### Runyx Code (sessions de code pilotables depuis le téléphone)
+
+Set `agent_work_dir` in `config.toml` to the folder that holds your
+projects. Each direct subfolder is a project; a session can never read or
+write outside its project (symlinks resolved, `.git` off limits).
+
+- iOS: drawer → **Code**. Pick a project and a model with "+", type what
+  to do in "Nouvelle session". Sessions run on the PC, so they keep going
+  when the phone sleeps; pinned sessions and "Vous attend" (an approval is
+  pending) show in the list, like the Claude app.
+- The model has four tools: `list_dir`, `read_file` (secrets redacted),
+  `write_file` and `run_command` (no shell; snapshot + diff + audit through
+  the shell agent).
+- Writes and commands wait for an approval, which the phone can give from
+  the session screen. Commands that run inline code (`python -c`,
+  `node -e`…) can only be **allowed on the PC**; the phone can refuse them.
+  The PC's own approvals screen lists every request too.
+- API: `GET/POST /api/runyx/code/sessions`, `GET …/{id}?wait=1&version=V`
+  (long poll), `POST …/{id}/messages|stop|pin`, `POST …/{id}/approvals/{aid}`,
+  `DELETE …/{id}`, `GET /api/runyx/code/status`. Sessions are saved to
+  `code_sessions.json` (0600) in the data dir.
+
 ### Admin access on this PC
 
 The actions below need "the human at this PC": a loopback request that

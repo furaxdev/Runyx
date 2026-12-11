@@ -297,6 +297,13 @@ verify on real hardware.
       daemon.TokenStore), plus device revocation. Tested over HTTP. The
       "modifiable en un clic" part is a UI concern — the API exists,
       a settings screen consuming it doesn't yet.
+- [x] Runyx Code sessions (`internal/codesession`) — persistent coding
+      sessions on the PC (list/read/write/run tools, confined to one
+      project under `agent_work_dir`), followed live and approved from
+      the iOS **Code** screen (devices, pinned, recent, "Vous attend").
+      Tested with a scripted model (approval flow, path escapes, auto
+      mode, risky code needs the PC, restart, long poll) and against a
+      real daemon. Cloud sessions (subscription) are not built yet.
 
 ## M5 — Voice & Android
 

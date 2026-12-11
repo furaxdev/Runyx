@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/furaxdev/runyx/internal/api"
+	"github.com/furaxdev/runyx/internal/codesession"
 )
 
 // NewHTTPServer builds the daemon's HTTP server: the Ollama/OpenAI API
@@ -33,6 +34,13 @@ func (d *Daemon) NewHTTPServer() *http.Server {
 
 	agentExtras := &api.AgentExtras{Agent: d.Agent, Interpreter: d.Interpreter, Approvals: d.Approvals}
 	agentExtras.RegisterAgent(mux)
+
+	codeExtras := &api.CodeExtras{Approvals: d.Approvals}
+	if d.Code != nil {
+		d.Code.Chat = codesession.HTTPChat(nil, apiServer.InstanceURL)
+		codeExtras.Manager = d.Code
+	}
+	codeExtras.RegisterCode(mux)
 
 	desktopExtras := &api.DesktopExtras{Manager: d.Desktop}
 	desktopExtras.RegisterDesktop(mux)
