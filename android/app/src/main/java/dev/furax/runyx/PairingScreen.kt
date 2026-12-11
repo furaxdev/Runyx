@@ -103,7 +103,7 @@ fun PairingScreen(viewModel: RunyxViewModel) {
         Spacer(Modifier.height(12.dp))
         OutlinedButton(
             onClick = { viewModel.pairWithCode(manualCode) },
-            enabled = manualCode.isNotBlank(),
+            enabled = manualCode.isNotBlank() && !viewModel.isPairing,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(14.dp),
         ) {

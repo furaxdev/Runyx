@@ -1,23 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Runyx talks plain http:// to a PC on the user's own LAN (TLS with
-  certificate pinning, docs/DECISIONS.md item 23, is future work).
-
-  Android's network security config only matches exact hostnames/IPs or
-  DNS suffixes (includeSubdomains), never IP prefixes/CIDR, so there is
-  no declarative way to allow cleartext to "any RFC 1918 address" while
-  blocking it elsewhere. The base-config therefore has to keep cleartext
-  permitted, or a user's 192.168.x.y PC could never be reached. "LAN
-  only" is enforced in code instead: Pairing.kt's isPrivateOrLocalHost()
-  at pairing time, and RunyxClient refuses any request whose host fails
-  that same check. Trust anchors are pinned to the system store (no
-  user-installed CAs) for any future HTTPS use.
+  Runyx talks only HTTPS to the paired PC on the user's own LAN. The PC's
+  certificate is self-signed, so it is trusted solely by its SHA-256
+  fingerprint pinned at pairing time; that pinning trust manager is set
+  per connection in RunyxClient.kt (not here). "LAN only" is enforced in
+  code too: Pairing.kt's isPrivateOrLocalHost() at pairing time, and
+  RunyxClient refuses any request whose host fails that same check.
+  Cleartext is refused everywhere and any other HTTPS use trusts only the
+  system CA store (no user-installed CAs).
 -->
 <network-security-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">local</domain>
-    </domain-config>
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
