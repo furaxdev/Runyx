@@ -91,14 +91,14 @@ type jsonErr string
 func (e jsonErr) Error() string { return string(e) }
 
 // requireLocal refuses (403) any request that didn't come from the
-// human at this PC (see internal/authctx): a paired device must never
-// be able to approve its own requests, mint new pairing tokens, or
-// revoke other devices. Returns false when it has already written the
-// refusal.
+// human at this PC (see internal/authctx): loopback plus this boot's
+// admin secret. A paired device must never be able to approve its own
+// requests, mint pairing codes, or revoke other devices, and neither may
+// an arbitrary local process that merely reaches 127.0.0.1.
 func requireLocal(w http.ResponseWriter, r *http.Request) bool {
-	if authctx.IsLocal(r) {
+	if authctx.IsAdmin(r) {
 		return true
 	}
-	writeError(w, http.StatusForbidden, jsonErr("this action is only allowed from the Runyx window on this PC itself, not from a paired device"))
+	writeError(w, http.StatusForbidden, jsonErr("this action is only allowed from Runyx's own window on this PC (open it with `runyx` or `runyx open`), not from a paired device or another program"))
 	return false
 }

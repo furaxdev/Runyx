@@ -52,7 +52,7 @@ func TestPairedDeviceCannotSelfApprove(t *testing.T) {
 func TestPairedDeviceCannotManageDevicesOrPairing(t *testing.T) {
 	mux := http.NewServeMux()
 	(&PermissionsCenter{}).RegisterPermissions(mux)
-	(&VoiceExtras{PairHost: "192.168.1.10", PairPort: 11535, IssueToken: func(string) (string, error) { return "t", nil }}).RegisterVoice(mux)
+	(&VoiceExtras{PairHost: "192.168.1.10", PairPort: 11535, IssuePairingCode: func(string) (string, error) { return "t", nil }}).RegisterVoice(mux)
 
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/runyx/permissions"},

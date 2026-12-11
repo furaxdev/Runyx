@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/furaxdev/runyx/internal/config"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,6 +58,9 @@ func cmdTUI(args []string) error {
 		)
 	}
 	cmd := exec.Command(binPath, args...)
+	if cfg, err := config.Load(); err == nil {
+		cmd.Env = append(os.Environ(), adminEnv(cfg)...)
+	}
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

@@ -18,9 +18,14 @@ import (
 // Info is what a pairing QR code encodes: enough for the phone to reach
 // the PC and authenticate its first request.
 type Info struct {
-	Host  string `json:"host"` // LAN IP or hostname
-	Port  int    `json:"port"`
-	Token string `json:"token"` // one-time device token (see daemon.TokenStore)
+	Host string `json:"host"` // LAN IP or hostname
+	Port int    `json:"port"`
+	// Code is a single-use pairing code (valid 10 minutes) the phone
+	// exchanges for its device token over TLS; never a token itself.
+	Code string `json:"code"`
+	// Fingerprint is the lowercase hex SHA-256 of the daemon's TLS
+	// certificate, which the phone pins.
+	Fingerprint string `json:"fingerprint"`
 }
 
 // URL renders the pairing info as a runyx:// URL, which is what the QR
@@ -28,7 +33,7 @@ type Info struct {
 // custom URL scheme lets a future Android app register as a handler
 // and auto-import it from, say, a QR scanner app or a shared link).
 func (i Info) URL() string {
-	payload := fmt.Sprintf("%s:%d:%s", i.Host, i.Port, i.Token)
+	payload := fmt.Sprintf("%s:%d:%s:%s", i.Host, i.Port, i.Code, i.Fingerprint)
 	return "runyx://pair?d=" + base64.RawURLEncoding.EncodeToString([]byte(payload))
 }
 

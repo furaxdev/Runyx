@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/furaxdev/runyx/internal/approval"
+	"github.com/furaxdev/runyx/internal/authctx"
 )
 
 // PermissionModeExtras exposes the PC owner's permission mode (like
@@ -20,6 +21,14 @@ type PermissionModeExtras struct {
 func (e *PermissionModeExtras) RegisterPermissionMode(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/runyx/permission-mode", e.handleGet)
 	mux.HandleFunc("PUT /api/runyx/permission-mode", e.handleSet)
+	mux.HandleFunc("GET /api/runyx/admin/check", handleAdminCheck)
+}
+
+// handleAdminCheck lets the web UI tell whether this tab holds the admin
+// secret, so it can explain why approvals can't show up instead of
+// silently getting 403s.
+func handleAdminCheck(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]bool{"admin": authctx.IsAdmin(r)})
 }
 
 func (e *PermissionModeExtras) handleGet(w http.ResponseWriter, r *http.Request) {

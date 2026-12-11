@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log"
 	"os/exec"
@@ -40,7 +41,12 @@ type Daemon struct {
 	Store   *modelstore.Store
 	Manager *backend.Manager
 	Auth    *TokenStore
-	History *history.Store
+
+	// TLSCert is the daemon's self-signed certificate for LAN clients,
+	// which pin TLSFingerprint (carried in the pairing QR code).
+	TLSCert        tls.Certificate
+	TLSFingerprint string
+	History        *history.Store
 
 	// Routines persists item 13's scheduled automation (a saved prompt
 	// run on a cron schedule against a model) across restarts; the
@@ -122,6 +128,10 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
+	tlsCert, tlsFingerprint, err := loadOrCreateCert(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("TLS certificate: %w", err)
+	}
 	hw := hwdetect.Detect()
 	mgr := backend.NewManager(backendBinary, time.Duration(cfg.IdleUnloadSeconds)*time.Second, cfg.VRAMBudgetMB)
 
@@ -136,13 +146,16 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 	}
 
 	d := &Daemon{
-		Config:   cfg,
-		HW:       hw,
-		Store:    store,
-		Manager:  mgr,
-		Auth:     auth,
-		History:  hist,
-		Routines: routinesStore,
+		Config:  cfg,
+		HW:      hw,
+		Store:   store,
+		Manager: mgr,
+		Auth:    auth,
+
+		TLSCert:        tlsCert,
+		TLSFingerprint: tlsFingerprint,
+		History:        hist,
+		Routines:       routinesStore,
 	}
 
 	if vision.Available() {

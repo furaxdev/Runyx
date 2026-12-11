@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,11 +12,11 @@ func TestIssueAndValidate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewTokenStore: %v", err)
 	}
-	dev, err := ts.Issue("my-phone")
+	_, token, err := ts.Issue("my-phone")
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
-	if !ts.Valid(dev.Token) {
+	if !ts.Valid(token) {
 		t.Error("freshly issued token should be valid")
 	}
 	if ts.Valid("garbage") {
@@ -25,11 +26,11 @@ func TestIssueAndValidate(t *testing.T) {
 
 func TestRevoke(t *testing.T) {
 	ts, _ := NewTokenStore(t.TempDir())
-	dev, _ := ts.Issue("laptop")
+	dev, token, _ := ts.Issue("laptop")
 	if err := ts.Revoke(dev.ID); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	if ts.Valid(dev.Token) {
+	if ts.Valid(token) {
 		t.Error("revoked token must no longer validate")
 	}
 }
@@ -63,6 +64,7 @@ func TestMiddlewareRejectsRemoteWithoutToken(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/api/tags", nil)
 	req.RemoteAddr = "192.168.1.50:54321"
+	req.TLS = &tls.ConnectionState{}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if called {
@@ -76,13 +78,14 @@ func TestMiddlewareRejectsRemoteWithoutToken(t *testing.T) {
 func TestMiddlewareAcceptsRemoteWithValidToken(t *testing.T) {
 	ts, _ := NewTokenStore(t.TempDir())
 	ts.LocalBypass = true
-	dev, _ := ts.Issue("phone")
+	_, token, _ := ts.Issue("phone")
 	called := false
 	h := ts.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
 
 	req := httptest.NewRequest("GET", "/api/tags", nil)
 	req.RemoteAddr = "192.168.1.50:54321"
-	req.Header.Set("Authorization", "Bearer "+dev.Token)
+	req.TLS = &tls.ConnectionState{}
+	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if !called {
@@ -183,15 +186,15 @@ func TestMiddlewareAllowsGenuineLocalRequest(t *testing.T) {
 
 func TestValidUsesConstantTimeCompare(t *testing.T) {
 	ts, _ := NewTokenStore(t.TempDir())
-	dev, _ := ts.Issue("device")
-	if !ts.Valid(dev.Token) {
+	_, token, _ := ts.Issue("device")
+	if !ts.Valid(token) {
 		t.Error("expected the issued token to validate")
 	}
 	// Not a timing-attack test (that would be flaky by nature) -- just
 	// confirms behavior is unchanged after switching to
 	// subtle.ConstantTimeCompare: a near-miss and a garbage string both
 	// still correctly fail.
-	if ts.Valid(dev.Token[:len(dev.Token)-1]) {
+	if ts.Valid(token[:len(token)-1]) {
 		t.Error("a truncated token must not validate")
 	}
 	if ts.Valid("garbage") {

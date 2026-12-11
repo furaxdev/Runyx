@@ -49,7 +49,7 @@ func TestPairingQRCodeIssuesTokenAndReturnsPNG(t *testing.T) {
 	v := &VoiceExtras{
 		PairHost: "192.168.1.10",
 		PairPort: 11535,
-		IssueToken: func(name string) (string, error) {
+		IssuePairingCode: func(name string) (string, error) {
 			issuedFor = name
 			return "runyx_test_token", nil
 		},
@@ -58,7 +58,7 @@ func TestPairingQRCodeIssuesTokenAndReturnsPNG(t *testing.T) {
 
 	body, _ := json.Marshal(map[string]string{"DeviceName": "mon-telephone"})
 	req := httptest.NewRequest("POST", "/api/runyx/pairing/qrcode", bytes.NewReader(body))
-	req = req.WithContext(authctx.With(req.Context(), authctx.Principal{Local: true}))
+	req = req.WithContext(authctx.With(req.Context(), authctx.Principal{Local: true, Admin: true}))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
@@ -89,9 +89,9 @@ func TestPairingDisabledWithoutIssueToken(t *testing.T) {
 func TestPairingQRCodeMatrixReturnsModulesAndURL(t *testing.T) {
 	mux := http.NewServeMux()
 	v := &VoiceExtras{
-		PairHost:   "192.168.1.10",
-		PairPort:   11535,
-		IssueToken: func(name string) (string, error) { return "runyx_test_token", nil },
+		PairHost:         "192.168.1.10",
+		PairPort:         11535,
+		IssuePairingCode: func(name string) (string, error) { return "runyx_test_token", nil },
 	}
 	v.RegisterVoice(mux)
 
@@ -117,8 +117,8 @@ func TestPairingQRCodeMatrixReturnsModulesAndURL(t *testing.T) {
 func TestPairingQRCodeMatrixRefusesLoopbackListenHost(t *testing.T) {
 	mux := http.NewServeMux()
 	v := &VoiceExtras{
-		ListenHost: "127.0.0.1",
-		IssueToken: func(name string) (string, error) { return "tok", nil },
+		ListenHost:       "127.0.0.1",
+		IssuePairingCode: func(name string) (string, error) { return "tok", nil },
 	}
 	v.RegisterVoice(mux)
 

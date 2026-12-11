@@ -47,6 +47,12 @@ func cmdGUI(args []string) error {
 	}
 	defer stopDaemon()
 
+	// The window gets this boot's admin secret (in the URL fragment), so
+	// it can answer approvals; a plain browser tab on the same address
+	// can't.
+	if secret, err := daemon.ReadAdminSecret(cfg.DataDir); err == nil {
+		url = daemon.AdminURL(url, secret)
+	}
 	return guiwindow.Open(url, "Runyx")
 }
 

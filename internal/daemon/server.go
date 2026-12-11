@@ -2,9 +2,11 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -58,14 +60,13 @@ func (d *Daemon) NewHTTPServer() *http.Server {
 	listenHost, portStr, _ := net.SplitHostPort(d.Config.ListenAddr)
 	port, _ := strconv.Atoi(portStr)
 	voiceExtras := &api.VoiceExtras{
-		Transcriber: d.Transcriber,
-		Synthesizer: d.Synthesizer,
-		PairPort:    port,
-		ListenHost:  listenHost,
-		IssueToken: func(deviceName string) (string, error) {
-			dev, err := d.Auth.Issue(deviceName)
-			return dev.Token, err
-		},
+		Transcriber:         d.Transcriber,
+		Synthesizer:         d.Synthesizer,
+		PairPort:            port,
+		ListenHost:          listenHost,
+		IssuePairingCode:    d.Auth.IssuePairingCode,
+		ExchangePairingCode: d.Auth.ExchangePairingCode,
+		PairFingerprint:     d.TLSFingerprint,
 	}
 	voiceExtras.RegisterVoice(mux)
 
@@ -155,11 +156,23 @@ func (d *Daemon) Serve(ctx context.Context) error {
 	d.StartEvictionLoop(ctx)
 	defer d.Shutdown()
 
-	srv := d.NewHTTPServer()
-	ln, err := net.Listen("tcp", d.Config.ListenAddr)
+	secret, err := writeAdminSecret(d.Config.DataDir)
 	if err != nil {
 		return err
 	}
+	d.Auth.AdminSecret = secret
+	defer os.Remove(AdminSecretPath(d.Config.DataDir))
+
+	srv := d.NewHTTPServer()
+	inner, err := net.Listen("tcp", d.Config.ListenAddr)
+	if err != nil {
+		return err
+	}
+	ln := newSniffListener(inner, &tls.Config{
+		Certificates: []tls.Certificate{d.TLSCert},
+		MinVersion:   tls.VersionTLS12,
+		NextProtos:   []string{"http/1.1"},
+	})
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()

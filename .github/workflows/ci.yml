@@ -504,14 +504,19 @@ jobs:
         # of self-connection that can be blocked by a runner's network
         # setup for reasons that have nothing to do with this app's own
         # code. 127.0.0.1 sidesteps that uncertainty entirely -- the
-        # port and token (the parts that actually matter) are untouched
+        # port, pairing code and certificate fingerprint are untouched
         # real values from the real daemon, and 127.0.0.1 passes the
         # app's own LAN-or-loopback validation
         # (PairedHost.swift's isPrivateOrLocalHost) exactly as a real
         # LAN IP would.
         run: |
+          # Minting a pairing code is an admin action: only the human at
+          # this PC (holder of this boot's admin secret) may do it.
+          admin=$(cat "$HOME/Library/Application Support/runyx/admin.token")
+          echo "::add-mask::$admin"
           resp=$(curl -fsS -X POST http://127.0.0.1:11535/api/runyx/pairing/qrcode-matrix \
             -H "Content-Type: application/json" \
+            -H "X-Runyx-Admin: $admin" \
             -d '{"DeviceName":"ci-simulator"}')
           url=$(echo "$resp" | jq -r '.url')
           d=$(echo "$url" | sed -E 's/^runyx:\/\/pair\?d=//')
@@ -520,15 +525,16 @@ jobs:
           for ((i = 0; i < pad; i++)); do padded="${padded}="; done
           std=$(echo "$padded" | tr '_-' '/+')
           decoded=$(echo "$std" | base64 -D)
-          IFS=':' read -r old_host port token <<< "$decoded"
-          echo "::add-mask::$token"
-          new_payload="127.0.0.1:${port}:${token}"
+          # host:port:single-use-code:cert-fingerprint (see internal/pairing)
+          IFS=':' read -r old_host port code fingerprint <<< "$decoded"
+          echo "::add-mask::$code"
+          new_payload="127.0.0.1:${port}:${code}:${fingerprint}"
           new_d=$(printf '%s' "$new_payload" | base64 -b 0 | tr '+/' '-_' | tr -d '=' | tr -d '\n')
           echo "::add-mask::$d"
           echo "::add-mask::$new_d"
           pairing_url="runyx://pair?d=${new_d}"
           echo "$pairing_url" > /tmp/runyx_pairing_url.txt
-          echo "Pairing URL written to /tmp/runyx_pairing_url.txt (host rewritten to 127.0.0.1, port/token are real, token masked)"
+          echo "Pairing URL written to /tmp/runyx_pairing_url.txt (host rewritten to 127.0.0.1; port, single-use code and certificate fingerprint are real; code masked)"
       - name: Run the real pairing UI test (against the real runyx serve above)
         # A real XCUITest (ios/RunyxUITests/PairingFlowUITests.swift):
         # types the real pairing URL above into the real pairing

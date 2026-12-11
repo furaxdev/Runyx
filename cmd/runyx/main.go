@@ -36,6 +36,8 @@ func main() {
 		err = cmdGUI(args)
 	case "tui":
 		err = cmdTUI(args)
+	case "open":
+		err = cmdOpen(args)
 	case "doctor":
 		err = cmdDoctor(args)
 	case "recommend":
@@ -95,6 +97,7 @@ Usage:
   runyx gui                  Open the app window, starting the daemon if needed
   runyx tui                  Launch the terminal UI (needs runyx-tui alongside this binary)
   runyx serve                Run the daemon in the foreground, no window
+  runyx open                 Open the running daemon's web UI with admin rights (approvals, pairing)
   runyx doctor                Detect CPU/RAM/GPU and backend availability
   runyx recommend              Suggest models that fit this machine
   runyx tune <model>           Compute and cache tuning params for a model

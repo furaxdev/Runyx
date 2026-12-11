@@ -27,7 +27,13 @@ type VoiceExtras struct {
 	// pairing QR code that a phone could never reach: see
 	// handlePairQRCode.
 	ListenHost string
-	IssueToken func(deviceName string) (token string, err error)
+	// IssuePairingCode mints the single-use code a pairing QR carries;
+	// ExchangePairingCode turns it into a device token (once).
+	IssuePairingCode    func(deviceName string) (code string, err error)
+	ExchangePairingCode func(code string) (token string, err error)
+	// PairFingerprint is the daemon's TLS certificate fingerprint, which
+	// the phone pins.
+	PairFingerprint string
 }
 
 // RegisterVoice wires voice + pairing routes onto mux.
@@ -36,6 +42,7 @@ func (v *VoiceExtras) RegisterVoice(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/runyx/voice/synthesize", v.handleSynthesize)
 	mux.HandleFunc("POST /api/runyx/pairing/qrcode", v.handlePairQRCode)
 	mux.HandleFunc("POST /api/runyx/pairing/qrcode-matrix", v.handlePairQRCodeMatrix)
+	mux.HandleFunc("POST /api/runyx/pairing/exchange", v.handlePairExchange)
 }
 
 func (v *VoiceExtras) handleTranscribe(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +117,7 @@ func (v *VoiceExtras) handleSynthesize(w http.ResponseWriter, r *http.Request) {
 // HTTP status the caller should use if err is non-nil; it's
 // meaningless when err is nil.
 func (v *VoiceExtras) buildPairingInfo(r *http.Request) (pairing.Info, int, error) {
-	if v.IssueToken == nil {
+	if v.IssuePairingCode == nil {
 		return pairing.Info{}, http.StatusServiceUnavailable, jsonErr("pairing is not configured")
 	}
 	// The QR code advertises a LAN address for the phone to connect to,
@@ -128,7 +135,7 @@ func (v *VoiceExtras) buildPairingInfo(r *http.Request) (pairing.Info, int, erro
 	if req.DeviceName == "" {
 		req.DeviceName = "android"
 	}
-	token, err := v.IssueToken(req.DeviceName)
+	code, err := v.IssuePairingCode(req.DeviceName)
 	if err != nil {
 		return pairing.Info{}, http.StatusInternalServerError, err
 	}
@@ -136,7 +143,7 @@ func (v *VoiceExtras) buildPairingInfo(r *http.Request) (pairing.Info, int, erro
 	if host == "" {
 		host = pairing.LocalIPv4()
 	}
-	return pairing.Info{Host: host, Port: v.PairPort, Token: token}, 0, nil
+	return pairing.Info{Host: host, Port: v.PairPort, Code: code, Fingerprint: v.PairFingerprint}, 0, nil
 }
 
 func (v *VoiceExtras) handlePairQRCode(w http.ResponseWriter, r *http.Request) {
@@ -177,4 +184,25 @@ func (v *VoiceExtras) handlePairQRCodeMatrix(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"url": info.URL(), "modules": modules})
+}
+
+// handlePairExchange is the one route reachable without a token (see the
+// daemon's auth middleware): a phone that scanned a pairing QR code
+// presents its single-use code, over TLS, and gets its device token.
+func (v *VoiceExtras) handlePairExchange(w http.ResponseWriter, r *http.Request) {
+	if v.ExchangePairingCode == nil {
+		writeError(w, http.StatusServiceUnavailable, jsonErr("pairing is not configured"))
+		return
+	}
+	var req struct{ Code string }
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Code == "" {
+		writeError(w, http.StatusBadRequest, jsonErr("missing pairing code"))
+		return
+	}
+	token, err := v.ExchangePairingCode(req.Code)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"token": token})
 }

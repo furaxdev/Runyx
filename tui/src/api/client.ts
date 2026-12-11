@@ -32,6 +32,27 @@ async function asJSON<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
+// The admin secret `runyx tui` hands us (see cmd/runyx/cmd_open.go)
+// proves we're the human at this PC; it's only ever sent to a loopback
+// daemon, never to a remote host.
+const ADMIN_TOKEN = typeof process !== "undefined" ? (process.env.RUNYX_ADMIN_TOKEN ?? "") : "";
+
+export function withAdmin(url: string, init: RequestInit = {}): RequestInit {
+  if (!ADMIN_TOKEN) return init;
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return init;
+  }
+  if (host !== "127.0.0.1" && host !== "localhost" && host !== "[::1]" && host !== "::1") return init;
+  const headers = new Headers(init.headers);
+  headers.set("X-Runyx-Admin", ADMIN_TOKEN);
+  return { ...init, headers };
+}
+
+const fetch = (url: string, init?: RequestInit) => globalThis.fetch(url, withAdmin(url, init));
+
 export class RunyxClient {
   constructor(private baseUrl: string) {}
 

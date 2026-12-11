@@ -36,7 +36,7 @@ func newTestMux(t *testing.T) (*http.ServeMux, *history.Store) {
 // request as a paired device instead.
 func doJSON(t *testing.T, mux *http.ServeMux, method, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
-	return doJSONAs(t, mux, authctx.Principal{Local: true}, method, path, body)
+	return doJSONAs(t, mux, authctx.Principal{Local: true, Admin: true}, method, path, body)
 }
 
 func doJSONAsDevice(t *testing.T, mux *http.ServeMux, method, path string, body any) *httptest.ResponseRecorder {

@@ -1,3 +1,5 @@
+import { withAdmin } from "./admin";
+
 // Thin client for Runyx's own API (/api/runyx/*) and the Ollama/OpenAI
 // surfaces, used by the web UI.
 
@@ -131,6 +133,10 @@ export interface ApprovalRequest {
   created_at: string;
   expires_at: string;
 }
+
+// Every call in this module goes through this, so the admin header is
+// attached in one place (see ./admin.ts).
+const fetch = (input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, withAdmin(input, init));
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -324,6 +330,7 @@ export const api = {
     }).then((r) => {
       if (!r.ok) throw new Error(`input failed: HTTP ${r.status}`);
     }),
+  adminCheck: () => fetch("/api/runyx/admin/check").then((r) => json<{ admin: boolean }>(r)),
   permissionMode: () => fetch("/api/runyx/permission-mode").then((r) => json<PermissionModeState>(r)),
   setPermissionMode: (mode: PermissionModeState["mode"]) =>
     fetch("/api/runyx/permission-mode", {

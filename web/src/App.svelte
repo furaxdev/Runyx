@@ -17,6 +17,7 @@
   import EasterEggToast from "./lib/EasterEggToast.svelte";
   import ApprovalBanner from "./lib/ApprovalBanner.svelte";
   import DesktopSessionIndicator from "./lib/DesktopSessionIndicator.svelte";
+  import AdminNotice from "./lib/AdminNotice.svelte";
 
   type View = "home" | "chat" | "models" | "pairing" | "settings" | "agent";
   let view: View = "home";
@@ -320,6 +321,7 @@
 <EasterEggToast message={eggMessage} {reduceMotion} />
 <ApprovalBanner {reduceMotion} />
 <DesktopSessionIndicator />
+<AdminNotice />
 
 <style>
   .app {
