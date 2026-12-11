@@ -336,6 +336,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Without a Gradle cache every run re-downloads every dependency
+          # from Maven Central, which has been answering 429 Too Many
+          # Requests to these runners.
+          cache: gradle
       # android-actions/setup-android@v3 defaults to installing the
       # legacy "tools" package, which no longer exists in the SDK
       # repository and makes the action fail outright. Install just
