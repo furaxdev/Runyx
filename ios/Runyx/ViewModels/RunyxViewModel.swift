@@ -16,6 +16,9 @@ struct UIMessage: Identifiable {
 final class RunyxViewModel {
     var paired: PairedHost?
     var pairingError: String?
+    /// Shown on the pairing screen when an old (pre-TLS) pairing was discarded.
+    var pairingNotice: String?
+    var isPairing = false
 
     var messages: [UIMessage] = []
     var liveReply: String = ""
@@ -56,22 +59,43 @@ final class RunyxViewModel {
 
     func start() {
         paired = store.load()
+        if store.discardedLegacyPairing {
+            pairingNotice = "Runyx utilise désormais une connexion chiffrée : appairez à nouveau ce téléphone."
+        }
         if let paired {
-            client = RunyxClient(baseURL: paired.baseURL, token: paired.token)
+            client = RunyxClient(baseURL: paired.baseURL, token: paired.token, fingerprint: paired.fingerprint)
             Task { await loadModels() }
         }
     }
 
+    /// Parses the QR payload, then exchanges its single-use code for a
+    /// device token over pinned TLS before saving the pairing.
     func pairWithCode(_ rawCode: String) {
+        guard !isPairing else { return }
         pairingError = nil
+        let request: PairingRequest
         do {
-            let host = try parsePairingURL(rawCode)
-            store.save(host)
-            paired = host
-            client = RunyxClient(baseURL: host.baseURL, token: host.token)
-            Task { await loadModels() }
+            request = try parsePairingURL(rawCode.trimmingCharacters(in: .whitespacesAndNewlines))
         } catch {
             pairingError = error.localizedDescription
+            return
+        }
+        isPairing = true
+        Task {
+            do {
+                let token = try await RunyxClient.exchangePairingCode(request)
+                let host = PairedHost(host: request.host, port: request.port, token: token, fingerprint: request.fingerprint)
+                store.save(host)
+                pairingNotice = nil
+                isPairing = false
+                paired = host
+                client = RunyxClient(baseURL: host.baseURL, token: host.token, fingerprint: host.fingerprint)
+                await loadModels()
+            } catch {
+                isPairing = false
+                pairingError = (error as? LocalizedError)?.errorDescription
+                    ?? "L'appairage a échoué. Réessayez avec un nouveau QR code."
+            }
         }
     }
 

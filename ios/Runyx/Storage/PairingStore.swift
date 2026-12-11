@@ -2,8 +2,8 @@ import Foundation
 import Security
 
 /// Persists the paired PC's connection details (including its device
-/// token) across app launches, in the iOS Keychain rather than
-/// UserDefaults -- unlike Android's SharedPreferences, which is
+/// token and pinned certificate fingerprint) across app launches, in
+/// the iOS Keychain rather than UserDefaults -- unlike Android's SharedPreferences, which is
 /// already sandboxed per-app storage Android treats as adequate for
 /// this, iOS's Keychain is the dedicated, hardware-backed place for a
 /// bearer credential like this pairing token, and the standard choice
@@ -21,6 +21,10 @@ final class PairingStore {
         ]
     }
 
+    /// Set by load() when it found a pre-TLS pairing (no certificate
+    /// fingerprint) and discarded it, so the user must pair again.
+    private(set) var discardedLegacyPairing = false
+
     func load() -> PairedHost? {
         var query = baseQuery
         query[kSecReturnData as String] = true
@@ -29,7 +33,14 @@ final class PairingStore {
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         guard status == errSecSuccess, let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(PairedHost.self, from: data)
+        // An old pairing has no "fingerprint" key, so decoding fails.
+        guard let paired = try? JSONDecoder().decode(PairedHost.self, from: data),
+              isValidCertificateFingerprint(paired.fingerprint) else {
+            clear()
+            discardedLegacyPairing = true
+            return nil
+        }
+        return paired
     }
 
     func save(_ paired: PairedHost) {

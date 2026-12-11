@@ -37,14 +37,14 @@ final class PairingFlowUITests: XCTestCase {
         XCTAssertTrue(pairButton.waitForExistence(timeout: 5))
         pairButton.tap()
 
-        // A successful pair stores the token in the Keychain and
-        // transitions RootView to ChatView, whose composer has this
-        // placeholder (see ChatView.swift) -- its presence is what
-        // actually proves pairing worked, not just that no error
-        // appeared.
+        // A successful pair exchanges the single-use code for a token
+        // over pinned TLS, stores it in the Keychain and transitions
+        // RootView to ChatView, whose composer has this placeholder
+        // (see ChatView.swift) -- its presence is what actually proves
+        // pairing worked, not just that no error appeared.
         let composer = app.textFields["Type a message..."]
         XCTAssertTrue(
-            composer.waitForExistence(timeout: 15),
+            composer.waitForExistence(timeout: 30),
             "expected the Chat screen after pairing -- still on the pairing screen means pairing failed"
         )
 

@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Security
 
 /// One chat message in Runyx's/OpenAI's wire shape.
 struct ChatMessage: Codable {
@@ -35,21 +37,134 @@ struct AttachmentResult: Codable, Identifiable {
     }
 }
 
+/// Accepts the server's TLS certificate only if the SHA-256 of its leaf
+/// certificate's DER matches the fingerprint from the pairing QR code
+/// (the daemon's certificate is self-signed, so there is no CA to trust).
+final class PinnedCertificateDelegate: NSObject, URLSessionDelegate {
+    private let fingerprint: String
+
+    init(fingerprint: String) {
+        self.fingerprint = fingerprint.lowercased()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        guard let trust = challenge.protectionSpace.serverTrust,
+              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let leaf = chain.first else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        let der = SecCertificateCopyData(leaf) as Data
+        let hex = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+        if !fingerprint.isEmpty && hex == fingerprint {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
+    }
+}
+
+/// Why exchanging a pairing code for a device token failed. Messages
+/// never include the code or any token.
+enum PairingExchangeError: LocalizedError {
+    case rejected
+    case certificateMismatch
+    case unreachable
+    case badResponse(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .rejected:
+            return "Code d'appairage invalide, expiré ou déjà utilisé. Affichez un nouveau QR code sur le PC."
+        case .certificateMismatch:
+            return "Le certificat du PC ne correspond pas au QR code. Appairage annulé."
+        case .unreachable:
+            return "Impossible de joindre le PC. Vérifiez qu'il est allumé et sur le même réseau."
+        case .badResponse(let code):
+            return "Le PC a répondu de façon inattendue (HTTP \(code))."
+        }
+    }
+}
+
+private func makePinnedSession(fingerprint: String, timeout: TimeInterval) -> URLSession {
+    let config = URLSessionConfiguration.default
+    config.timeoutIntervalForRequest = timeout
+    return URLSession(configuration: config, delegate: PinnedCertificateDelegate(fingerprint: fingerprint), delegateQueue: nil)
+}
+
 /// Minimal HTTP client for a paired Runyx daemon: chat (streaming via
 /// the OpenAI-compatible endpoint), the dashboard, and voice
 /// transcription. Mirrors android/.../RunyxClient.kt's shape and
-/// behavior so both clients speak to the daemon identically.
+/// behavior so both clients speak to the daemon identically. Every
+/// request goes over HTTPS through a session pinned to the PC's
+/// certificate fingerprint.
 final class RunyxClient {
     private let baseURL: String
     private let token: String?
     private let session: URLSession
 
-    init(baseURL: String, token: String?) {
+    init(baseURL: String, token: String?, fingerprint: String) {
         self.baseURL = baseURL
         self.token = token
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 60
-        self.session = URLSession(configuration: config)
+        self.session = makePinnedSession(fingerprint: fingerprint, timeout: 60)
+    }
+
+    deinit {
+        // A URLSession retains its delegate until invalidated.
+        session.finishTasksAndInvalidate()
+    }
+
+    /// Trades a single-use pairing code for this phone's device token,
+    /// over TLS pinned to the fingerprint from the same QR code.
+    static func exchangePairingCode(_ pairing: PairingRequest) async throws -> String {
+        guard let url = URL(string: pairing.baseURL + "/api/runyx/pairing/exchange") else {
+            throw PairingExchangeError.unreachable
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["Code": pairing.code])
+
+        let session = makePinnedSession(fingerprint: pairing.fingerprint, timeout: 20)
+        defer { session.finishTasksAndInvalidate() }
+
+        let result: (Data, URLResponse)
+        do {
+            result = try await session.data(for: req)
+        } catch let urlError as URLError {
+            // A cancelled server-trust challenge surfaces as .cancelled.
+            switch urlError.code {
+            case .cancelled, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+                 .serverCertificateHasBadDate, .serverCertificateNotYetValid, .secureConnectionFailed:
+                throw PairingExchangeError.certificateMismatch
+            default:
+                throw PairingExchangeError.unreachable
+            }
+        }
+        let (data, response) = result
+        guard let http = response as? HTTPURLResponse else {
+            throw PairingExchangeError.badResponse(0)
+        }
+        if http.statusCode == 401 {
+            throw PairingExchangeError.rejected
+        }
+        guard http.statusCode == 200 else {
+            throw PairingExchangeError.badResponse(http.statusCode)
+        }
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let token = obj["token"] as? String,
+              isValidDeviceToken(token) else {
+            throw PairingExchangeError.badResponse(http.statusCode)
+        }
+        return token
     }
 
     private func request(_ path: String, method: String) -> URLRequest {
