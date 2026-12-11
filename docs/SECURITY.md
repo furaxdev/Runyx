@@ -11,8 +11,8 @@ listed under "Still open" with the reason.
 
 | Who | What they can do |
 |---|---|
-| **The human at the PC** (a genuine loopback request: loopback TCP, loopback `Host`, no foreign `Origin`, `Sec-Fetch-Site` same-origin/none) | Everything, including the actions that only a person on the PC may take: deciding approvals, pairing a new device, listing/revoking devices, changing the permission mode, stopping a Desktop Control session, deleting conversations, running the code interpreter, undoing agent snapshots. |
-| **A paired device** (bearer token: phone, remote CLI — or whoever stole that token) | Chat, models, attachments, routines, *requesting* actions that need approval (shell commands, Desktop Control). Never deciding them. |
+| **The human at the PC** (a genuine loopback request — loopback TCP, loopback `Host`, no foreign `Origin`, `Sec-Fetch-Site` same-origin/none — that also carries this boot's admin secret; see the follow-up section) | Everything, including the actions that only a person on the PC may take: deciding approvals, pairing a new device, listing/revoking devices, changing the permission mode, stopping a Desktop Control session, deleting conversations, running the code interpreter, undoing agent snapshots. |
+| **A paired device** (bearer token over pinned TLS: phone, remote CLI — or whoever stole that token) | Chat, models, attachments, routines, *requesting* actions that need approval (shell commands, Desktop Control). Never deciding them. |
 | **The model** | Nothing on its own. No tool-calling loop is wired to any action; every action is an HTTP call made by a human-driven client. |
 | **Untrusted content** (web pages, attachments, OCR text, model output) | Parsed under hard size/time limits; never rendered as HTML; stripped of terminal control sequences in the TUI. |
 
@@ -116,21 +116,39 @@ read the current mode):
 No mode ever approves Desktop Control, undo, or any unknown action kind
 on its own.
 
-## Still open (not fixed in this update, and why)
+## Follow-up (2026-12-11): admin secret, pinned TLS, single-use pairing codes
 
-- **Any process running as the same OS user can act as "the human at the
-  PC"** through the loopback bypass (and other OS users on a shared
-  machine can reach 127.0.0.1 too). Closing this needs either a per-boot
-  admin secret handed only to the UI the daemon launches, or OS peer
-  credentials on the connection — a design change, proposed for the next
-  update.
-- **LAN traffic is plain HTTP**: a device token can be sniffed on shared
-  Wi-Fi. Fix: daemon self-signed certificate with its fingerprint pinned
-  through the pairing QR code.
-- **Pairing tokens are permanent and stored in plaintext** (daemon
-  `devices.json` 0600, Android SharedPreferences). Proposed: short-lived
-  single-use pairing codes exchanged for a device token; store token
-  hashes only.
+- **"The human at this PC" is now loopback + this boot's admin secret.**
+  The daemon writes a fresh random secret to `admin.token` (0600, in the
+  data dir) at every start. Runyx's own window, `runyx open` and `runyx
+  tui` read it and send it as `X-Runyx-Admin`; the web UI receives it in
+  the URL fragment (never sent to a server), keeps it in session storage
+  and strips it from the address bar. Without it, a loopback request can
+  still chat but cannot decide approvals, pair devices, revoke devices,
+  change the permission mode, stop Desktop Control, delete conversations,
+  run the interpreter or undo. This closes the gap where any local
+  process — or another OS user on a shared machine — could act as the
+  owner just by reaching 127.0.0.1. A process running as the *same* OS
+  user can still read the file; that is the OS's own trust boundary.
+- **LAN traffic is encrypted and pinned.** The daemon has a self-signed
+  certificate (`tls_cert.pem` / `tls_key.pem`, key 0600, reused across
+  restarts) and serves TLS and plain HTTP on the same port; plain HTTP is
+  refused from anything but loopback. The pairing QR code carries the
+  certificate's SHA-256 fingerprint and the phones accept the connection
+  only if it matches — no CA, no trust-on-first-use.
+- **Pairing codes are single-use and expire after 10 minutes.** The QR
+  code carries `host:port:code:fingerprint`; the phone exchanges the code
+  for its device token over pinned TLS (`POST /api/runyx/pairing/exchange`,
+  the only route reachable without a token). A photographed QR code is
+  worthless once used or after 10 minutes.
+- **Device tokens are stored as SHA-256 hashes** in `devices.json`;
+  files written by earlier versions are migrated on load.
+
+Phones paired with an earlier version must pair again (their pairing
+used plain HTTP and a long-lived token in the QR code).
+
+## Still open
+
 - **No pinned hashes** for llama.cpp/colibri binaries or registry models
   (integrity is TLS + GitHub's digest when present). Needs real release
   hashes to pin.

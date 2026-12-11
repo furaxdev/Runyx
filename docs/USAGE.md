@@ -187,6 +187,20 @@ Windows and macOS backends are implemented against each platform's real
 API but weren't run against a real display anywhere this was built —
 see docs/BLOCKED.md.
 
+### Admin access on this PC
+
+The actions below need "the human at this PC": a loopback request that
+also carries this boot's admin secret. Runyx's own window (`runyx`)
+and `runyx tui` get it automatically; with `runyx serve`, run
+`runyx open` to open the web UI with admin rights. A plain browser tab
+on http://127.0.0.1:11535 can chat but shows a notice instead of
+approval prompts.
+
+Paired devices connect over HTTPS with the daemon's certificate pinned
+(fingerprint in the pairing QR code), using a single-use pairing code
+that expires after 10 minutes. `POST /api/runyx/pairing/exchange`
+`{Code}` → `{token}` is the only route that needs no token.
+
 ### Permission modes & PC-only actions
 
 - `GET /api/runyx/permission-mode` — current mode (`ask`, `plan`,
