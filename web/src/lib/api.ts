@@ -398,3 +398,101 @@ export const api = {
     }
   },
 };
+
+// ---- Runyx Code (internal/codesession) ----
+
+export interface CodeEvent {
+  seq: number;
+  kind: "user" | "assistant" | "tool" | "approval" | "error";
+  text: string;
+  tool?: string;
+  approval_id?: string;
+  detail?: string;
+  needs_pc?: boolean;
+  decision?: "" | "allowed" | "denied" | "expired";
+}
+
+export interface CodeSession {
+  id: string;
+  title: string;
+  project: string;
+  model: string;
+  status: "running" | "waiting" | "idle" | "error";
+  pinned: boolean;
+  origin: string;
+  preview: string;
+  version: number;
+  mascot: "idle" | "thinking" | "working" | "waiting" | "done" | "error";
+  mascot_tool?: string;
+  mascot_since: string;
+  events?: CodeEvent[];
+}
+
+async function ok(res: Response): Promise<void> {
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    let msg = body;
+    try {
+      msg = JSON.parse(body).error ?? body;
+    } catch {
+      // not JSON
+    }
+    throw new Error(msg || `HTTP ${res.status}`);
+  }
+}
+
+const postJSON = (url: string, body: unknown) =>
+  fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+export const codeApi = {
+  status: () => fetch("/api/runyx/code/status").then((r) => json<{ enabled: boolean; projects: string[] }>(r)),
+  list: () => fetch("/api/runyx/code/sessions").then((r) => json<CodeSession[]>(r)),
+  create: async (project: string, model: string, prompt: string) => {
+    const r = await postJSON("/api/runyx/code/sessions", { project, model, prompt });
+    await ok(r.clone());
+    return (await r.json()) as CodeSession;
+  },
+  /** With knownVersion, waits (up to ~25 s) until the session changes. */
+  get: (id: string, knownVersion?: number, signal?: AbortSignal) =>
+    fetch(`/api/runyx/code/sessions/${encodeURIComponent(id)}${knownVersion !== undefined ? `?wait=1&version=${knownVersion}` : ""}`, { signal }).then((r) =>
+      json<CodeSession>(r)
+    ),
+  send: async (id: string, text: string) => ok(await postJSON(`/api/runyx/code/sessions/${encodeURIComponent(id)}/messages`, { text })),
+  stop: async (id: string) => ok(await postJSON(`/api/runyx/code/sessions/${encodeURIComponent(id)}/stop`, {})),
+  pin: async (id: string, pinned: boolean) => ok(await postJSON(`/api/runyx/code/sessions/${encodeURIComponent(id)}/pin`, { pinned })),
+  remove: async (id: string) => ok(await fetch(`/api/runyx/code/sessions/${encodeURIComponent(id)}`, { method: "DELETE" })),
+  decide: async (id: string, approvalId: string, allow: boolean) =>
+    ok(await postJSON(`/api/runyx/code/sessions/${encodeURIComponent(id)}/approvals/${encodeURIComponent(approvalId)}`, { allow })),
+};
+
+/** What the mascot shows for a session; "done" lasts 4 s (Runyx Code plan). */
+export function sessionMascot(s: CodeSession, now = Date.now()): "idle" | "thinking" | "working" | "done" | "error" {
+  switch (s.mascot) {
+    case "thinking":
+    case "working":
+    case "error":
+      return s.mascot;
+    case "done":
+      return now - Date.parse(s.mascot_since) < 4000 ? "done" : "idle";
+    default:
+      return "idle";
+  }
+}
+
+/** The mascot's caption while a turn runs, or "" when idle. */
+export function sessionMascotCaption(s: CodeSession): string {
+  switch (s.mascot) {
+    case "thinking":
+      return "Runyx réfléchit…";
+    case "working":
+      return (
+        { read_file: "Lit un fichier…", list_dir: "Parcourt le projet…", write_file: "Écrit un fichier…", run_command: "Lance une commande…", command: "Lance une commande…" }[
+          s.mascot_tool ?? ""
+        ] ?? "Travaille…"
+      );
+    case "waiting":
+      return "Attend ta validation";
+    default:
+      return "";
+  }
+}

@@ -28,22 +28,25 @@ struct CodeSessionView: View {
                     ForEach(events) { event in
                         eventView(event).id(event.seq)
                     }
-                    if session?.isRunning == true {
-                        HStack(spacing: 8) {
-                            MascotView(state: .working, pixelSize: 1.5)
-                            Text("Runyx travaille sur le PC…")
+                    if let session, let caption = session.mascotCaption {
+                        HStack(spacing: 10) {
+                            MascotView(state: session.mascotState(), pixelSize: 2)
+                            Text(caption)
                                 .font(.subheadline)
                                 .foregroundStyle(RunyxColor.textMuted)
+                            if session.isWaiting {
+                                Image(systemName: "hand.raised")
+                                    .foregroundStyle(RunyxColor.accent)
+                            }
                         }
                         .id(Int.max)
-                    }
-                    if session?.isWaiting == true {
-                        HStack(spacing: 8) {
-                            MascotView(state: .thinking, pixelSize: 1.5)
-                            Text("Runyx attend ta validation.")
-                                .font(.subheadline)
-                                .foregroundStyle(RunyxColor.textMuted)
+                    } else if let session, session.mascot == "done" || session.mascot == "error" {
+                        // A short "done" (or "error") moment after the turn;
+                        // TimelineView turns done back into idle after 4 s.
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            MascotView(state: session.mascotState(now: context.date), pixelSize: 2)
                         }
+                        .id(Int.max)
                     }
                     if let error {
                         Text(error)

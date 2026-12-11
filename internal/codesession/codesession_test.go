@@ -246,3 +246,56 @@ func TestSendWhileBusyIsRefused(t *testing.T) {
 	}
 	waitStatus(t, m, s.ID, StatusIdle)
 }
+
+// The session's mascot is "thinking" during every model call, "waiting"
+// on an approval, and "done" once the turn ends.
+func TestMascotFollowsTheTurn(t *testing.T) {
+	m, _, root, q, _ := setup(t, call("write_file", map[string]string{"path": "a.txt", "content": "x"}))
+	var seen []string
+	inner := m.Chat
+	var mu sync.Mutex
+	m.Chat = func(ctx context.Context, model string, msgs []Message, defs []tools.Def) (Message, error) {
+		mu.Lock()
+		for _, s := range m.List() {
+			seen = append(seen, s.Mascot)
+		}
+		mu.Unlock()
+		return inner(ctx, model, msgs, defs)
+	}
+	s, err := m.Create("app", "m", "go", "pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := waitPending(t, q)
+	got, _ := m.Get(s.ID, 0)
+	if got.Mascot != MascotWaiting || got.MascotTool != "write_file" {
+		t.Fatalf("while waiting: mascot = %q/%q", got.Mascot, got.MascotTool)
+	}
+	_ = q.Resolve(req.ID, req.Hash, approval.Decision{Allow: true, Scope: approval.ScopeOnce})
+	got = waitStatus(t, m, s.ID, StatusIdle)
+	if got.Mascot != MascotDone {
+		t.Fatalf("after the turn: mascot = %q", got.Mascot)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 2 {
+		t.Fatalf("saw %d model calls, want 2", len(seen))
+	}
+	for _, st := range seen {
+		if st != MascotThinking {
+			t.Fatalf("mascot during a model call = %q, want thinking", st)
+		}
+	}
+	_ = root
+}
+
+func TestStoppedTurnIsNotAnErrorForTheMascot(t *testing.T) {
+	m, _, _, q, _ := setup(t, call("write_file", map[string]string{"path": "a", "content": "b"}))
+	s, _ := m.Create("app", "m", "go", "pc")
+	waitPending(t, q)
+	_ = m.Stop(s.ID)
+	got := waitStatus(t, m, s.ID, StatusError)
+	if got.Mascot != MascotIdle {
+		t.Fatalf("mascot after stop = %q", got.Mascot)
+	}
+}

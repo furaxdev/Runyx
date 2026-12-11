@@ -114,3 +114,32 @@ export interface ApprovalRequest {
   created_at: string;
   expires_at: string;
 }
+
+// Mirrors internal/codesession (Go): one Runyx Code session running on
+// this PC, and one line of its transcript.
+export interface CodeEvent {
+  seq: number;
+  kind: "user" | "assistant" | "tool" | "approval" | "error";
+  text: string;
+  tool?: string;
+  approval_id?: string;
+  detail?: string;
+  needs_pc?: boolean;
+  decision?: "" | "allowed" | "denied" | "expired";
+}
+
+export interface CodeSession {
+  id: string;
+  title: string;
+  project: string;
+  model: string;
+  status: "running" | "waiting" | "idle" | "error";
+  pinned: boolean;
+  origin: string;
+  preview: string;
+  version: number;
+  mascot: "idle" | "thinking" | "working" | "waiting" | "done" | "error";
+  mascot_tool?: string;
+  mascot_since: string;
+  events?: CodeEvent[];
+}

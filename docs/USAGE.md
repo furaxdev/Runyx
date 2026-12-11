@@ -189,11 +189,15 @@ see docs/BLOCKED.md.
 
 ### The mascot
 
-The animated mascot reacts to what Runyx is doing: it waits (idle),
-thinks until the first token, works while a reply streams, celebrates
-when it is done, frowns on an error and sleeps when the PC can't be
-reached. The TUI shows it beside the chat when the terminal is at least
-70 columns wide; `RUNYX_TUI_REDUCED_MOTION=1` freezes it. After editing
+The animated mascot belongs to **Runyx Code**: in a code session it shows
+exactly what the session is doing, as the daemon reports it (`mascot`,
+`mascot_tool`, `mascot_since` on each session) — thinking while the model
+answers, working while a tool runs (the caption names it: reads a file,
+runs a command…), a raised hand ✋ while an approval waits for you,
+celebrating for 4 s when the turn is done, and frowning when it failed.
+The simple chat keeps its plain typing dots; its home screen only shows
+the mascot at rest (asleep when the PC can't be reached).
+`RUNYX_TUI_REDUCED_MOTION=1` freezes it in the TUI. After editing
 `mascot/*.svg`, run `go generate ./internal/mascot` and `scripts/build-ui.sh`.
 
 ### Runyx Code (sessions de code pilotables depuis le téléphone)
@@ -206,6 +210,10 @@ write outside its project (symlinks resolved, `.git` off limits).
   to do in "Nouvelle session". Sessions run on the PC, so they keep going
   when the phone sleeps; pinned sessions and "Vous attend" (an approval is
   pending) show in the list, like the Claude app.
+- Web UI: sidebar → **Code** (list, "Nouvelle session" with project and
+  model, live session, approvals, Stop). TUI: Ctrl+K → **Code** (`n` new,
+  `p` pin, Enter open; in a session Ctrl+A allow, Ctrl+D deny, Ctrl+X
+  stop). Both are the PC, so they can also allow inline-code commands.
 - The model has four tools: `list_dir`, `read_file` (secrets redacted),
   `write_file` and `run_command` (no shell; snapshot + diff + audit through
   the shell agent).

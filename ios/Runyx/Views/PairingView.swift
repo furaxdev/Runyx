@@ -17,7 +17,7 @@ struct PairingView: View {
                     Circle()
                         .fill(RunyxColor.mascotBackdrop)
                         .frame(width: 88, height: 88)
-                    MascotView(state: viewModel.isPairing ? .thinking : (viewModel.pairingError != nil ? .error : .idle), pixelSize: 3)
+                    MascotView(state: .idle, pixelSize: 3)
                 }
 
                 VStack(spacing: 6) {

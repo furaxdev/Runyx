@@ -128,10 +128,8 @@ struct CodeView: View {
                     Image(systemName: "hand.raised")
                         .foregroundStyle(RunyxColor.accent)
                         .accessibilityLabel("Vous attend")
-                } else if session.isRunning {
-                    MascotView(state: .working, pixelSize: 1.5)
-                } else if session.status == "error" {
-                    MascotView(state: .error, pixelSize: 1.5)
+                } else if session.isRunning || session.mascot == "error" {
+                    MascotView(state: session.mascotState(), pixelSize: 1.5)
                 }
             }
             .padding(.vertical, 4)

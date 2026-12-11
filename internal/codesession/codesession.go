@@ -46,6 +46,21 @@ const (
 	StatusError   Status = "error"   // last turn failed
 )
 
+// Mascot states, as in the Runyx Code plan: thinking while the model
+// call is in flight, working while a tool runs, waiting on a human
+// approval, done for a moment after the turn, error when it failed.
+const (
+	MascotIdle     = "idle"
+	MascotThinking = "thinking"
+	MascotWorking  = "working"
+	MascotWaiting  = "waiting"
+	MascotDone     = "done"
+	MascotError    = "error"
+)
+
+// DoneFor is how long clients show "done" before going back to idle.
+const DoneFor = 4 * time.Second
+
 // Event kinds shown to UIs.
 const (
 	KindUser      = "user"
@@ -106,8 +121,15 @@ type Session struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	// Version grows on every change (new event, status, decision, pin),
 	// so a client can long-poll for "anything newer than what I have".
-	Version int     `json:"version"`
-	Events  []Event `json:"events,omitempty"`
+	Version int `json:"version"`
+	// Mascot is what the mascot shows for this session (see Mascot*
+	// consts); MascotTool names the tool while it is "working", and
+	// MascotSince is when the mascot last changed (clients turn "done"
+	// back into "idle" after DoneFor).
+	Mascot      string    `json:"mascot"`
+	MascotTool  string    `json:"mascot_tool,omitempty"`
+	MascotSince time.Time `json:"mascot_since"`
+	Events      []Event   `json:"events,omitempty"`
 
 	History []Message `json:"history,omitempty"`
 	nextSeq int
@@ -175,6 +197,10 @@ func Open(root, dataDir string, chat ChatFunc, q *approval.Queue, modes *approva
 					s.nextSeq = e.Seq + 1
 				}
 			}
+			switch s.Mascot {
+			case MascotThinking, MascotWorking, MascotWaiting, "":
+				s.Mascot, s.MascotTool = MascotIdle, ""
+			}
 			if s.Status == StatusRunning || s.Status == StatusWaiting {
 				s.Status = StatusIdle
 				for i := range s.Events {
@@ -233,6 +259,20 @@ func (m *Manager) appendLocked(s *Session, e Event) Event {
 	m.saveLocked()
 	m.notifyLocked()
 	return e
+}
+
+func (m *Manager) setMascot(id, state, tool string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s, ok := m.sessions[id]; ok {
+		if s.Mascot == state && s.MascotTool == tool {
+			return
+		}
+		s.Mascot, s.MascotTool, s.MascotSince = state, tool, time.Now().UTC()
+		s.Version++
+		m.saveLocked()
+		m.notifyLocked()
+	}
 }
 
 func (m *Manager) setStatus(id string, st Status) {
@@ -364,6 +404,7 @@ func (m *Manager) Create(project, model, prompt, origin string) (Session, error)
 	s := &Session{
 		ID: newID(), Title: truncate(oneLine(prompt), maxTitle), Project: project, Model: model,
 		Status: StatusIdle, Origin: origin, CreatedAt: now, UpdatedAt: now,
+		Mascot: MascotIdle, MascotSince: now,
 	}
 	m.mu.Lock()
 	m.sessions[s.ID] = s
@@ -523,10 +564,11 @@ func (m *Manager) turn(ctx context.Context, id string) {
 		m.mu.Unlock()
 
 		msgs := append([]Message{{Role: "system", Content: systemPrompt + "\nProject folder: " + dir}}, history...)
+		m.setMascot(id, MascotThinking, "")
 		reply, err := m.Chat(ctx, model, msgs, reg.Defs())
 		if err != nil {
 			if ctx.Err() != nil {
-				m.fail(id, errors.New("arrêtée"))
+				m.stopped(id)
 			} else {
 				m.fail(id, err)
 			}
@@ -540,18 +582,20 @@ func (m *Manager) turn(ctx context.Context, id string) {
 			m.emit(id, Event{Kind: KindAssistant, Text: reply.Content})
 		}
 		if len(reply.ToolCalls) == 0 {
+			m.setMascot(id, MascotDone, "")
 			m.setStatus(id, StatusIdle)
 			return
 		}
 		for _, call := range reply.ToolCalls {
 			m.emit(id, Event{Kind: KindTool, Tool: call.Function.Name, Text: describeCall(call)})
+			m.setMascot(id, MascotWorking, call.Function.Name)
 			results := reg.Dispatch(ctx, []tools.ToolCall{call})
 			out := truncate(results[0].Content, maxToolOutput)
 			m.mu.Lock()
 			s.History = append(s.History, Message{Role: "tool", ToolCallID: call.ID, Content: out})
 			m.mu.Unlock()
 			if ctx.Err() != nil {
-				m.fail(id, errors.New("arrêtée"))
+				m.stopped(id)
 				return
 			}
 		}
@@ -561,6 +605,14 @@ func (m *Manager) turn(ctx context.Context, id string) {
 
 func (m *Manager) fail(id string, err error) {
 	m.emit(id, Event{Kind: KindError, Text: err.Error()})
+	m.setMascot(id, MascotError, "")
+	m.setStatus(id, StatusError)
+}
+
+// stopped ends a turn the user stopped: not an error for the mascot.
+func (m *Manager) stopped(id string) {
+	m.emit(id, Event{Kind: KindError, Text: "arrêtée"})
+	m.setMascot(id, MascotIdle, "")
 	m.setStatus(id, StatusError)
 }
 
@@ -570,8 +622,10 @@ func (m *Manager) askHuman(ctx context.Context, id, kind, summary, detail string
 	req := approval.NewRequest(kind, summary, detail)
 	m.emit(id, Event{Kind: KindApproval, Text: summary, ApprovalID: req.ID, ApprovalHash: req.Hash, Detail: detail, NeedsPC: needsPC})
 	m.setStatus(id, StatusWaiting)
+	m.setMascot(id, MascotWaiting, kind)
 	decision, err := m.Approvals.Submit(ctx, req)
 	m.setStatus(id, StatusRunning)
+	m.setMascot(id, MascotWorking, kind)
 	switch {
 	case err == nil && decision.Allow:
 		m.setDecision(id, req.ID, "allowed")

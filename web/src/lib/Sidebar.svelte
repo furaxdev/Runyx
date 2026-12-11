@@ -9,6 +9,7 @@
     MessageSquare,
     Package,
     ShieldCheck,
+    Code,
     PanelLeftClose,
     PanelLeftOpen,
     Plus,
@@ -24,8 +25,8 @@
     X,
   } from "./icons";
 
-  export let view: "home" | "chat" | "models" | "agent" | "settings" | "pairing";
-  export let onTab: (v: "home" | "models" | "agent") => void;
+  export let view: "home" | "chat" | "models" | "agent" | "settings" | "pairing" | "code";
+  export let onTab: (v: "home" | "models" | "agent" | "code") => void;
   export let onOpenSettings: () => void;
   export let conversations: Conversation[] = [];
   export let activeId: string | null = null;
@@ -178,6 +179,10 @@
     <button class="tab" class:active={view === "agent"} title="Agent" aria-label="Agent" on:click={() => onTab("agent")}>
       <ShieldCheck size={17} aria-hidden="true" />
       {#if !collapsed}<span>Agent</span>{/if}
+    </button>
+    <button class="tab" class:active={view === "code"} title="Code" aria-label="Code" on:click={() => onTab("code")}>
+      <Code size={17} aria-hidden="true" />
+      {#if !collapsed}<span>Code</span>{/if}
     </button>
   </div>
 

@@ -37,7 +37,56 @@ struct CodeSession: Decodable, Identifiable, Hashable {
     let origin: String
     let preview: String
     let version: Int
+    let mascot: String?
+    let mascotTool: String?
+    let mascotSince: String?
     let events: [CodeEvent]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, project, model, status, pinned, origin, preview, version, mascot, events
+        case mascotTool = "mascot_tool"
+        case mascotSince = "mascot_since"
+    }
+
+    /// The mascot for this session, as the PC reports it; "done" turns
+    /// back into idle 4 s after it started (the Runyx Code plan).
+    func mascotState(now: Date = Date()) -> MascotState {
+        switch mascot {
+        case "thinking": return .thinking
+        case "working": return .working
+        case "waiting": return .idle
+        case "error": return .error
+        case "done":
+            if let since = mascotSince.flatMap(CodeSession.parseDate), now.timeIntervalSince(since) < 4 {
+                return .done
+            }
+            return .idle
+        default: return .idle
+        }
+    }
+
+    /// What the mascot is doing, in words, while a turn runs.
+    var mascotCaption: String? {
+        switch mascot {
+        case "thinking": return "Runyx réfléchit…"
+        case "working":
+            switch mascotTool {
+            case "read_file": return "Lit un fichier…"
+            case "list_dir": return "Parcourt le projet…"
+            case "write_file": return "Écrit un fichier…"
+            case "run_command", "command": return "Lance une commande…"
+            default: return "Travaille…"
+            }
+        case "waiting": return "Attend ta validation"
+        default: return nil
+        }
+    }
+
+    private static func parseDate(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: s) ?? ISO8601DateFormatter().date(from: s)
+    }
 
     var isWaiting: Bool { status == "waiting" }
     var isRunning: Bool { status == "running" }
