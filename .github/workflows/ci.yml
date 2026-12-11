@@ -541,6 +541,12 @@ jobs:
         run: |
           # Minting a pairing code is an admin action: only the human at
           # this PC (holder of this boot's admin secret) may do it.
+          # The code is single-use and expires after 10 minutes, but the
+          # runner can take more than that to launch a UI test. So this
+          # step only writes the minting script; the test step runs it
+          # the moment the test asks for a code (see PairingFlowUITests).
+          cat > /tmp/runyx_mint_pairing.sh <<'MINT'
+          set -euo pipefail
           admin=$(cat "$HOME/Library/Application Support/runyx/admin.token")
           echo "::add-mask::$admin"
           resp=$(curl -fsS -X POST http://127.0.0.1:11535/api/runyx/pairing/qrcode-matrix \
@@ -562,8 +568,10 @@ jobs:
           echo "::add-mask::$d"
           echo "::add-mask::$new_d"
           pairing_url="runyx://pair?d=${new_d}"
-          echo "$pairing_url" > /tmp/runyx_pairing_url.txt
+          echo "$pairing_url" > /tmp/runyx_pairing_url.tmp && mv /tmp/runyx_pairing_url.tmp /tmp/runyx_pairing_url.txt
           echo "Pairing URL written to /tmp/runyx_pairing_url.txt (host rewritten to 127.0.0.1; port, single-use code and certificate fingerprint are real; code masked)"
+          MINT
+          chmod 700 /tmp/runyx_mint_pairing.sh
       - name: Run the real pairing UI test (against the real runyx serve above)
         # A real XCUITest (ios/RunyxUITests/PairingFlowUITests.swift):
         # types the real pairing URL above into the real pairing
@@ -593,7 +601,12 @@ jobs:
         # mechanism the Simulator-screenshot step above already uses.
         working-directory: ios
         run: |
-          rm -f /tmp/runyx_ui_test_ready /tmp/runyx_ui_test_code_ready
+          rm -f /tmp/runyx_ui_test_ready /tmp/runyx_ui_test_code_ready /tmp/runyx_ui_test_wants_code /tmp/runyx_pairing_url.txt
+          # Mint the pairing code only once the test is running and asks.
+          ( for i in $(seq 1 900); do
+              if [ -f /tmp/runyx_ui_test_wants_code ]; then bash /tmp/runyx_mint_pairing.sh; break; fi
+              sleep 2
+            done ) &
           xcodebuild test-without-building -project Runyx.xcodeproj -scheme Runyx \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -only-testing:RunyxUITests/PairingFlowUITests/testPairWithRealRunyxServe &

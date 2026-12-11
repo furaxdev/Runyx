@@ -20,11 +20,21 @@ final class PairingFlowUITests: XCTestCase {
     private static let pairingURLPath = "/tmp/runyx_pairing_url.txt"
     private static let readySentinelPath = "/tmp/runyx_ui_test_ready"
     private static let codeReadySentinelPath = "/tmp/runyx_ui_test_code_ready"
+    private static let wantsCodePath = "/tmp/runyx_ui_test_wants_code"
 
     func testPairWithRealRunyxServe() throws {
-        let pairingURL = try String(contentsOfFile: Self.pairingURLPath, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        XCTAssertFalse(pairingURL.isEmpty, "empty pairing URL at \(Self.pairingURLPath)")
+        // Ask the CI script for a pairing code only now: codes expire after
+        // 10 minutes and the runner can take longer than that to get here.
+        try Data("now".utf8).write(to: URL(fileURLWithPath: Self.wantsCodePath))
+        var pairingURL = ""
+        for _ in 0..<120 {
+            if let text = try? String(contentsOfFile: Self.pairingURLPath, encoding: .utf8) {
+                pairingURL = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !pairingURL.isEmpty { break }
+            }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertFalse(pairingURL.isEmpty, "no pairing URL at \(Self.pairingURLPath) after asking for one")
 
         let app = XCUIApplication()
         app.launch()
