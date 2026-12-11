@@ -102,27 +102,29 @@ struct ChatView: View {
             }
 
             // One box, like the Claude app's composer: the text on its own
-            // full-width line, every control on the row below it. A single
-            // glass background, with plain buttons inside (no glass nested
-            // in glass).
-            VStack(alignment: .leading, spacing: 10) {
-                TextField(viewModel.isStreaming ? "(waiting for reply...)" : "Type a message...", text: $input, axis: .vertical)
-                    .lineLimit(1...6)
-                    .focused($inputFocused)
-                    .disabled(viewModel.isTranscribing)
-                    .padding(.horizontal, 6)
-                    .padding(.top, 4)
+            // full-width line, every control on the row below it. The box
+            // and its buttons are Liquid Glass in one container, so the
+            // buttons' glass blends with the box instead of stacking on it.
+            GlassEffectContainer(spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
+                    TextField(viewModel.isStreaming ? "(waiting for reply...)" : "Type a message...", text: $input, axis: .vertical)
+                        .lineLimit(1...6)
+                        .focused($inputFocused)
+                        .disabled(viewModel.isTranscribing)
+                        .padding(.horizontal, 6)
+                        .padding(.top, 4)
 
-                HStack(spacing: 8) {
-                    attachMenu
-                    modelMenu
-                    Spacer(minLength: 0)
-                    micButton
-                    sendButton
+                    HStack(spacing: 8) {
+                        attachMenu
+                        modelMenu
+                        Spacer(minLength: 0)
+                        micButton
+                        sendButton
+                    }
                 }
+                .padding(12)
+                .glassEffect(in: .rect(cornerRadius: 26))
             }
-            .padding(12)
-            .glassEffect(in: .rect(cornerRadius: 26))
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
@@ -151,7 +153,7 @@ struct ChatView: View {
             }
             .disabled(true)
         } label: {
-            circleIcon("plus", background: RunyxColor.surfaceSunken, foreground: RunyxColor.text)
+            glassCircle("plus", foreground: RunyxColor.text)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isUploadingAttachment)
@@ -185,7 +187,7 @@ struct ChatView: View {
             .padding(.horizontal, 10)
             .frame(height: 34)
             .frame(maxWidth: 170)
-            .background(RunyxColor.surfaceSunken, in: .capsule)
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.availableModels.isEmpty)
@@ -201,9 +203,9 @@ struct ChatView: View {
             }
         } label: {
             let active = viewModel.isRecording || viewModel.isStreaming
-            circleIcon(leadingButtonIcon,
-                        background: active ? RunyxColor.error : RunyxColor.surfaceSunken,
-                        foreground: active ? .white : RunyxColor.text)
+            glassCircle(leadingButtonIcon,
+                        foreground: active ? .white : RunyxColor.text,
+                        tint: active ? RunyxColor.error : nil)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(viewModel.isStreaming ? "Arrêter" : "Dicter")
@@ -219,21 +221,23 @@ struct ChatView: View {
             input = ""
             viewModel.send(text)
         } label: {
-            circleIcon("arrow.up",
-                        background: canSend ? RunyxColor.accent : RunyxColor.surfaceSunken,
-                        foreground: canSend ? RunyxColor.accentContrast : RunyxColor.textMuted)
+            glassCircle("arrow.up",
+                        foreground: canSend ? RunyxColor.accentContrast : RunyxColor.textMuted,
+                        tint: canSend ? RunyxColor.accent : nil)
         }
         .buttonStyle(.plain)
         .disabled(!canSend)
         .accessibilityLabel("Envoyer")
     }
 
-    private func circleIcon(_ name: String, background: Color, foreground: Color) -> some View {
+    /// A round Liquid Glass button face that reacts to touch; tinted
+    /// glass for the states that need to stand out (send, recording).
+    private func glassCircle(_ name: String, foreground: Color, tint: Color? = nil) -> some View {
         Image(systemName: name)
             .font(.body.weight(.semibold))
             .foregroundStyle(foreground)
             .frame(width: 34, height: 34)
-            .background(background, in: .circle)
+            .glassEffect(tint.map { Glass.regular.tint($0).interactive() } ?? Glass.regular.interactive(), in: .circle)
     }
 
     /// One removable chip per pending attachment, above the composer --
