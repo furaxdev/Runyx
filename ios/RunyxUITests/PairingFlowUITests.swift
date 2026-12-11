@@ -43,10 +43,13 @@ final class PairingFlowUITests: XCTestCase {
         // (see ChatView.swift) -- its presence is what actually proves
         // pairing worked, not just that no error appeared.
         let composer = app.textFields["Type a message..."]
-        XCTAssertTrue(
-            composer.waitForExistence(timeout: 30),
-            "expected the Chat screen after pairing -- still on the pairing screen means pairing failed"
-        )
+        if !composer.waitForExistence(timeout: 30) {
+            // Whatever the pairing screen shows (its error carries the
+            // underlying error code) is the only diagnosis CI gets.
+            let visible = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+            XCTFail("expected the Chat screen after pairing -- still on the pairing screen means pairing failed. Visible: \(visible)")
+            return
+        }
 
         // `app.screenshot()` (XCUITest's own snapshot API, which does not
         // grab the real framebuffer the way `xcrun simctl io screenshot`

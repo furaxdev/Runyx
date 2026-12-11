@@ -42,6 +42,9 @@ struct AttachmentResult: Codable, Identifiable {
 /// (the daemon's certificate is self-signed, so there is no CA to trust).
 final class PinnedCertificateDelegate: NSObject, URLSessionDelegate {
     private let fingerprint: String
+    // What our own check last concluded (nil: never asked), so a failed
+    // pairing can tell "pin mismatch" apart from "iOS refused the cert".
+    private(set) var pinMatched: Bool?
 
     init(fingerprint: String) {
         self.fingerprint = fingerprint.lowercased()
@@ -64,7 +67,8 @@ final class PinnedCertificateDelegate: NSObject, URLSessionDelegate {
         }
         let der = SecCertificateCopyData(leaf) as Data
         let hex = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
-        if !fingerprint.isEmpty && hex == fingerprint {
+        pinMatched = !fingerprint.isEmpty && hex == fingerprint
+        if pinMatched == true {
             completionHandler(.useCredential, URLCredential(trust: trust))
         } else {
             completionHandler(.cancelAuthenticationChallenge, nil)
@@ -76,18 +80,18 @@ final class PinnedCertificateDelegate: NSObject, URLSessionDelegate {
 /// never include the code or any token.
 enum PairingExchangeError: LocalizedError {
     case rejected
-    case certificateMismatch
-    case unreachable
+    case certificateMismatch(detail: String)
+    case unreachable(detail: String)
     case badResponse(Int)
 
     var errorDescription: String? {
         switch self {
         case .rejected:
             return "Code d'appairage invalide, expiré ou déjà utilisé. Affichez un nouveau QR code sur le PC."
-        case .certificateMismatch:
-            return "Le certificat du PC ne correspond pas au QR code. Appairage annulé."
-        case .unreachable:
-            return "Impossible de joindre le PC. Vérifiez qu'il est allumé et sur le même réseau."
+        case .certificateMismatch(let detail):
+            return "Connexion sécurisée au PC impossible. Appairage annulé. (\(detail))"
+        case .unreachable(let detail):
+            return "Impossible de joindre le PC. Vérifiez qu'il est allumé et sur le même réseau. (\(detail))"
         case .badResponse(let code):
             return "Le PC a répondu de façon inattendue (HTTP \(code))."
         }
@@ -126,7 +130,7 @@ final class RunyxClient {
     /// over TLS pinned to the fingerprint from the same QR code.
     static func exchangePairingCode(_ pairing: PairingRequest) async throws -> String {
         guard let url = URL(string: pairing.baseURL + "/api/runyx/pairing/exchange") else {
-            throw PairingExchangeError.unreachable
+            throw PairingExchangeError.unreachable(detail: "bad URL")
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -140,13 +144,23 @@ final class RunyxClient {
         do {
             result = try await session.data(for: req)
         } catch let urlError as URLError {
+            // Error code plus what our pin check saw: never a secret, and
+            // the only way to tell a pin mismatch from iOS rejecting the
+            // certificate on its own.
+            let pin: String
+            switch (session.delegate as? PinnedCertificateDelegate)?.pinMatched {
+            case .some(true): pin = "empreinte OK"
+            case .some(false): pin = "empreinte différente"
+            case .none: pin = "certificat non vérifié"
+            }
+            let detail = "URLError \(urlError.code.rawValue), \(pin)"
             // A cancelled server-trust challenge surfaces as .cancelled.
             switch urlError.code {
             case .cancelled, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
                  .serverCertificateHasBadDate, .serverCertificateNotYetValid, .secureConnectionFailed:
-                throw PairingExchangeError.certificateMismatch
+                throw PairingExchangeError.certificateMismatch(detail: detail)
             default:
-                throw PairingExchangeError.unreachable
+                throw PairingExchangeError.unreachable(detail: detail)
             }
         }
         let (data, response) = result
