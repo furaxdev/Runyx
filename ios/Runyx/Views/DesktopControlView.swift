@@ -26,22 +26,20 @@ struct DesktopControlView: View {
     @State private var typedText = ""
 
     var body: some View {
-        NavigationStack {
-            Group {
-                switch phase {
-                case .idle:
-                    idleView
-                case .waitingForApproval:
-                    waitingView
-                case .active:
-                    activeView
-                case .error(let message):
-                    errorView(message)
-                }
+        Group {
+            switch phase {
+            case .idle:
+                idleView
+            case .waitingForApproval:
+                waitingView
+            case .active:
+                activeView
+            case .error(let message):
+                errorView(message)
             }
-            .navigationTitle("Desktop")
-            .navigationBarTitleDisplayMode(.inline)
         }
+        .navigationTitle("Desktop")
+        .navigationBarTitleDisplayMode(.inline)
         .onDisappear { endSession() }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase != .active { endSession() }

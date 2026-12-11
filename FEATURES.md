@@ -60,13 +60,15 @@ verify on real hardware.
       (pairing via live QR scan or pasted link, streaming chat,
       push-to-talk voice), with Apple's Liquid Glass (iOS 26) on its
       control layer and the pairing token in the Keychain rather than
-      `UserDefaults`. A real tab bar (Chat/Models/Settings, mirroring
-      `web/`'s own Chat/Models/Agent sidebar tabs) replaces a single
-      bare chat screen: the Chat tab greets the user by name
-      (`GET /api/runyx/whoami`, same as web's Home.svelte) with
-      shortcut prompts before the first message, Models lists and
-      picks the paired PC's installed models (closing a prior parity
-      gap), Settings holds Disconnect and app info. The composer
+      `UserDefaults`. Navigation is a hamburger drawer like the Claude
+      app's (New chat, Routines, Models, Desktop Control, Settings,
+      then the PC's recent conversations; phone chats are saved to the
+      PC's history like the web UI's), replacing an earlier tab bar;
+      the chat greets the user by name (`GET /api/runyx/whoami`, same
+      as web's Home.svelte) with shortcut prompts before the first
+      message; Routines can be created (preset schedules or cron),
+      paused, run now and inspected; Models picks the paired PC's
+      installed model; Settings holds Disconnect and app info. The composer
       itself puts the model picker, a "+" attachment menu (camera,
       Photos, Files — all three upload through the existing
       `POST /api/runyx/attachments` endpoint from item 17/31, shown as

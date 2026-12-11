@@ -24,89 +24,77 @@ struct ChatView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if viewModel.messages.isEmpty && !viewModel.isStreaming {
-                    HomeGreetingView(firstName: viewModel.firstName) { prompt in
-                        input = prompt
-                        inputFocused = true
-                    }
-                } else {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 10) {
-                                ForEach(viewModel.messages) { message in
-                                    MessageBubble(role: message.role, text: message.content)
-                                        .id(message.id)
-                                }
-                                if viewModel.isStreaming {
-                                    if viewModel.liveReply.isEmpty {
-                                        TypingIndicator()
-                                    } else {
-                                        MessageBubble(role: "assistant", text: viewModel.liveReply, streaming: true)
-                                            .id("live-reply")
-                                    }
+        VStack(spacing: 0) {
+            if viewModel.messages.isEmpty && !viewModel.isStreaming {
+                HomeGreetingView(firstName: viewModel.firstName) { prompt in
+                    input = prompt
+                    inputFocused = true
+                }
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(viewModel.messages) { message in
+                                MessageBubble(role: message.role, text: message.content)
+                                    .id(message.id)
+                            }
+                            if viewModel.isStreaming {
+                                if viewModel.liveReply.isEmpty {
+                                    TypingIndicator()
+                                } else {
+                                    MessageBubble(role: "assistant", text: viewModel.liveReply, streaming: true)
+                                        .id("live-reply")
                                 }
                             }
-                            .padding(12)
                         }
-                        .onChange(of: viewModel.messages.count) { _, _ in scrollToEnd(proxy) }
-                        .onChange(of: viewModel.liveReply) { _, _ in scrollToEnd(proxy) }
+                        .padding(12)
                     }
+                    .onChange(of: viewModel.messages.count) { _, _ in scrollToEnd(proxy) }
+                    .onChange(of: viewModel.liveReply) { _, _ in scrollToEnd(proxy) }
                 }
-
-                if let error = viewModel.chatError {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(RunyxColor.error)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                composer
             }
-            .background(RunyxColor.background)
-            .navigationTitle(viewModel.selectedModel ?? "Runyx")
-            .navigationBarTitleDisplayMode(.inline)
-            .fullScreenCover(isPresented: $showCamera) {
-                CameraCaptureView { data in
+
+            if let error = viewModel.chatError {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(RunyxColor.error)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            composer
+        }
+        .background(RunyxColor.background)
+        .navigationTitle(viewModel.selectedModel ?? "Runyx")
+        .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraCaptureView { data in
+                viewModel.addAttachment(fileData: data, fileName: "photo.jpg", mimeType: "image/jpeg")
+            }
+            .ignoresSafeArea()
+        }
+        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item]) { result in
+            guard let url = try? result.get() else { return }
+            guard url.startAccessingSecurityScopedResource() else { return }
+            defer { url.stopAccessingSecurityScopedResource() }
+            guard let data = try? Data(contentsOf: url) else { return }
+            let mimeType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            viewModel.addAttachment(fileData: data, fileName: url.lastPathComponent, mimeType: mimeType)
+        }
+        .onChange(of: photosPickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self) {
                     viewModel.addAttachment(fileData: data, fileName: "photo.jpg", mimeType: "image/jpeg")
                 }
-                .ignoresSafeArea()
-            }
-            .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item]) { result in
-                guard let url = try? result.get() else { return }
-                guard url.startAccessingSecurityScopedResource() else { return }
-                defer { url.stopAccessingSecurityScopedResource() }
-                guard let data = try? Data(contentsOf: url) else { return }
-                let mimeType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-                viewModel.addAttachment(fileData: data, fileName: url.lastPathComponent, mimeType: mimeType)
-            }
-            .onChange(of: photosPickerItem) { _, item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self) {
-                        viewModel.addAttachment(fileData: data, fileName: "photo.jpg", mimeType: "image/jpeg")
-                    }
-                    photosPickerItem = nil
-                }
+                photosPickerItem = nil
             }
         }
     }
 
     // Model picker, attachment chips, and the composer row (model / "+"
-    // / mic / send, all one box) -- matching the reference screenshot's
-    // layout rather than the composer and model picker living in
-    // separate places. No GlassEffectContainer wrapper -- see
-    // docs/DECISIONS.md's 2026-12-10 entry: nesting one inside a Tab's
-    // NavigationStack, alongside iOS 26's own floating glass tab bar,
-    // produced a real, reproducible duplicate-rendering bug (this
-    // composer and the tab bar both appearing a second time, unstyled,
-    // mid-screen). Each element below still renders real Liquid Glass
-    // on its own -- GlassEffectContainer's only job is letting multiple
-    // glass shapes visually merge into each other, not making glass
-    // render at all, so this is a cohesion trade-off, not a feature loss.
+    // / mic / send, all one box), matching the Claude app's composer.
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !viewModel.pendingAttachments.isEmpty {
@@ -130,6 +118,13 @@ struct ChatView: View {
                     } label: {
                         Label("Fichiers", systemImage: "doc")
                     }
+                    Divider()
+                    // Read-only on purpose: only the PC itself can change
+                    // the permission mode (see docs/SECURITY.md).
+                    Button {} label: {
+                        Label("Autorisation : \(viewModel.permissionModeLabel)", systemImage: "forward.end.alt")
+                    }
+                    .disabled(true)
                 } label: {
                     Image(systemName: "plus")
                         .frame(width: 36, height: 36)

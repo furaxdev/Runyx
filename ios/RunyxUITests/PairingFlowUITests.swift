@@ -61,6 +61,17 @@ final class PairingFlowUITests: XCTestCase {
         // `app.screenshot()` at all -- it signals readiness via a
         // sentinel file and waits, letting the CI script take the real
         // screenshot the same proven-good way in the meantime.
+        // The drawer (the app's navigation since the TabView was
+        // replaced) opens and lists its sections, then closes again via
+        // "Nouveau chat" so the screenshot below shows the chat screen.
+        let drawerButton = app.buttons["drawer-button"]
+        XCTAssertTrue(drawerButton.waitForExistence(timeout: 5), "expected the drawer (hamburger) button on the chat screen")
+        drawerButton.tap()
+        XCTAssertTrue(app.buttons["Routines"].waitForExistence(timeout: 5), "expected the drawer to list Routines")
+        XCTAssertTrue(app.buttons["Contrôle du PC"].exists, "expected the drawer to list Desktop Control")
+        app.buttons["Nouveau chat"].tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 5), "expected to be back on the chat screen after closing the drawer")
+
         Thread.sleep(forTimeInterval: 1)
         // `try?` here previously meant a write failure would be
         // silently swallowed -- and the CI script's polling loop never
@@ -77,16 +88,15 @@ final class PairingFlowUITests: XCTestCase {
         // idle timer to kick in and return to the Home Screen before
         // the CI script's simctl screenshot actually ran (confirmed:
         // the captured framebuffer showed the Home Screen's app icons,
-        // not the Chat screen). Re-tapping the already-selected "Chat"
-        // tab is a harmless no-op (it doesn't navigate anywhere new or
-        // focus the text field, so the keyboard never appears and the
+        // not the Chat screen). Tapping "New chat" on an already-empty
+        // chat is a harmless no-op (no navigation, no keyboard, so the
         // screenshot stays clean) that still counts as a real touch
         // event, resetting that idle timer, while giving the CI
         // script's polling loop time to notice the sentinel and
         // screenshot.
-        let chatTab = app.buttons["Chat"]
+        let newChat = app.buttons["New chat"]
         for _ in 0..<5 {
-            if chatTab.exists { chatTab.tap() }
+            if newChat.exists { newChat.tap() }
             Thread.sleep(forTimeInterval: 1)
         }
     }

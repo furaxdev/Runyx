@@ -137,12 +137,16 @@ it can be done from this sandbox:
   field and error banner) rather than on every message bubble, matching
   Apple's own guidance that glass belongs on controls/navigation
   floating above content, not as a content treatment.
-- `Views/RootTabView.swift` -- once paired, a three-tab layout mirroring
-  web/src/lib/Sidebar.svelte's own Chat/Models tabs (Settings takes the
-  place of web's "Agent" tab, since the shell agent, item 21, has no
-  approval UI on any client yet). iOS 26's `TabView` renders this as a
-  floating glass bar automatically.
-  - `Views/ChatView.swift` -- the Chat tab: `Views/HomeGreetingView.swift`'s
+- `Views/MainShellView.swift` + `Views/DrawerView.swift` -- once paired,
+  one navigation stack with a hamburger drawer like the Claude app's:
+  New chat, Routines, Models, Desktop Control, Settings, then the PC's
+  recent conversations (chats from the phone are saved to the PC's
+  history, same as the web UI's). Replaced an earlier TabView, whose
+  floating glass tab bar rendered duplicated over the chat composer.
+  - `Views/RoutinesView.swift` -- list, create (preset schedules or
+    custom cron), pause/resume, run now, and past runs of the PC's
+    Routines.
+  - `Views/ChatView.swift` -- the chat screen: `Views/HomeGreetingView.swift`'s
     time-of-day greeting and shortcut prompts (same `whoami` endpoint
     and same shortcuts as web's own Home.svelte) before the first
     message, the message list and composer after.

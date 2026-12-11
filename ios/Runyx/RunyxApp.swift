@@ -12,7 +12,7 @@ struct RunyxApp: App {
     }
 }
 
-/// Routes between pairing and the main tabbed app based on whether a
+/// Routes between pairing and the main app based on whether a
 /// PC is already paired, with a crossfade matching the Android app's
 /// own transition between these two screens.
 private struct RootView: View {
@@ -24,7 +24,7 @@ private struct RootView: View {
             if viewModel.paired == nil {
                 PairingView(viewModel: viewModel)
             } else {
-                RootTabView(viewModel: viewModel)
+                MainShellView(viewModel: viewModel)
             }
         }
         .animation(.easeInOut(duration: 0.24), value: viewModel.paired)

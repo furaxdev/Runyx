@@ -258,3 +258,132 @@ private func sanitizedMIMEType(_ type: String) -> String {
     let allowed = type.range(of: "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+\\z", options: .regularExpression) != nil
     return allowed ? type : "application/octet-stream"
 }
+
+/// A conversation in the paired PC's history (same JSON as
+/// web/src/lib/api.ts's Conversation, which uses Go's field names).
+struct ConversationSummary: Decodable, Identifiable, Hashable {
+    let id: String
+    let title: String
+    let model: String
+    let updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id = "ID", title = "Title", model = "Model", updatedAt = "UpdatedAt"
+    }
+}
+
+struct StoredMessage: Decodable {
+    let role: String
+    let content: String
+
+    enum CodingKeys: String, CodingKey {
+        case role = "Role", content = "Content"
+    }
+}
+
+/// A saved prompt the PC runs on a schedule (see internal/routines).
+struct Routine: Decodable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let cronExpr: String
+    let prompt: String
+    let model: String
+    var enabled: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id = "ID", name = "Name", cronExpr = "CronExpr", prompt = "Prompt", model = "Model", enabled = "Enabled"
+    }
+}
+
+struct RoutineRun: Decodable, Identifiable {
+    let id: String
+    let startedAt: String
+    let output: String
+    let error: String
+
+    enum CodingKeys: String, CodingKey {
+        case id = "ID", startedAt = "StartedAt", output = "Output", error = "Error"
+    }
+}
+
+/// The daemon's error body, so a rejected request (e.g. a too-frequent
+/// routine schedule) can show the PC's own explanation.
+private struct ErrorBody: Decodable {
+    let error: String
+}
+
+enum RunyxAPIError: LocalizedError {
+    case server(Int, String)
+
+    var errorDescription: String? {
+        switch self {
+        case .server(let code, let message): return message.isEmpty ? "request failed: HTTP \(code)" : message
+        }
+    }
+}
+
+extension RunyxClient {
+    private func send(_ path: String, method: String, body: [String: Any]? = nil) async throws -> Data {
+        var req = request(path, method: method)
+        if let body {
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await session.data(for: req)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error ?? ""
+            throw RunyxAPIError.server(http.statusCode, message)
+        }
+        return data
+    }
+
+    func listConversations() async throws -> [ConversationSummary] {
+        let data = try await send("/api/runyx/conversations", method: "GET")
+        return (try? JSONDecoder().decode([ConversationSummary].self, from: data)) ?? []
+    }
+
+    func newConversation(title: String, model: String) async throws -> ConversationSummary {
+        let data = try await send("/api/runyx/conversations", method: "POST", body: ["Title": title, "Model": model])
+        return try JSONDecoder().decode(ConversationSummary.self, from: data)
+    }
+
+    func conversationMessages(id: String) async throws -> [StoredMessage] {
+        let data = try await send("/api/runyx/conversations/\(id)/messages", method: "GET")
+        return (try? JSONDecoder().decode([StoredMessage].self, from: data)) ?? []
+    }
+
+    func addMessage(conversationID: String, role: String, content: String) async throws {
+        _ = try await send("/api/runyx/conversations/\(conversationID)/messages", method: "POST", body: ["Role": role, "Content": content])
+    }
+
+    func listRoutines() async throws -> [Routine] {
+        let data = try await send("/api/runyx/routines", method: "GET")
+        return (try? JSONDecoder().decode([Routine].self, from: data)) ?? []
+    }
+
+    func createRoutine(name: String, cronExpr: String, prompt: String, model: String) async throws {
+        _ = try await send("/api/runyx/routines", method: "POST", body: ["Name": name, "CronExpr": cronExpr, "Prompt": prompt, "Model": model])
+    }
+
+    func setRoutineEnabled(id: String, enabled: Bool) async throws {
+        _ = try await send("/api/runyx/routines/\(id)/toggle", method: "POST", body: ["Enabled": enabled])
+    }
+
+    func deleteRoutine(id: String) async throws {
+        _ = try await send("/api/runyx/routines/\(id)", method: "DELETE")
+    }
+
+    func runRoutineNow(id: String) async throws {
+        _ = try await send("/api/runyx/routines/\(id)/run-now", method: "POST")
+    }
+
+    func routineRuns(id: String) async throws -> [RoutineRun] {
+        let data = try await send("/api/runyx/routines/\(id)/runs", method: "GET")
+        return (try? JSONDecoder().decode([RoutineRun].self, from: data)) ?? []
+    }
+
+    func permissionMode() async throws -> String {
+        let data = try await send("/api/runyx/permission-mode", method: "GET")
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return obj?["mode"] as? String ?? "ask"
+    }
+}

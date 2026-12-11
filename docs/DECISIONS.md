@@ -2122,3 +2122,23 @@ assets this sandbox doesn't have): a per-boot admin secret so other local
 processes/users can't impersonate the PC, TLS with a pinned certificate
 for LAN pairing, short-lived pairing codes, pinned binary/model hashes,
 and signed release artifacts.
+
+## 2026-12-11 — iOS: hamburger drawer instead of a TabView (and the duplication bug)
+
+Requested directly: a Claude-app-style drawer menu with history, new
+chat and Routines. The drawer replaces the iOS 26 `TabView` entirely
+(Models, Desktop Control and Settings move into it), rather than being
+added next to it. That is also the sixth and most structural attempt at
+the composer/tab-bar duplicate-rendering bug: five earlier, narrower
+fixes (settle delay, no GlassEffectContainer, simctl capture, idle-timer
+taps, iPhone-only) each fixed something real but never the duplication,
+and every capture that showed it had the floating glass tab bar and the
+composer on screen together. With no TabView there is no tab bar left
+to duplicate; the CI's real-framebuffer screenshot of the paired chat
+screen is what confirms or refutes it.
+
+Phone chats are now saved to the PC's history (create conversation on
+the first message, then add each user/assistant message), the same way
+the web UI does — otherwise the drawer's "Recents" would only ever show
+chats started on the PC. Deleting conversations stays PC-only (see the
+SECURITY update), so the phone has no delete action.

@@ -1,11 +1,6 @@
 import SwiftUI
 
-/// Pairing status, disconnect, and app info -- takes the web UI's
-/// "Agent" tab's place in the bottom navigation (see RootTabView.swift
-/// for why: the shell agent, item 21, has no approval UI on any
-/// client yet, iOS included, so there's nothing for an Agent tab to
-/// drive). Disconnect moved here from ChatView's own toolbar, where it
-/// used to be the only setting the app had.
+/// Pairing status, disconnect, and app info, reached from the drawer.
 struct SettingsView: View {
     @Bindable var viewModel: RunyxViewModel
 
@@ -14,22 +9,20 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("Paired PC") {
-                    if let paired = viewModel.paired {
-                        LabeledContent("Address", value: paired.baseURL)
-                    }
-                    Button("Disconnect", role: .destructive) {
-                        viewModel.unpair()
-                    }
+        List {
+            Section("Paired PC") {
+                if let paired = viewModel.paired {
+                    LabeledContent("Address", value: paired.baseURL)
                 }
-                Section("About") {
-                    LabeledContent("Version", value: appVersion)
+                Button("Disconnect", role: .destructive) {
+                    viewModel.unpair()
                 }
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
+            Section("About") {
+                LabeledContent("Version", value: appVersion)
+            }
         }
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
