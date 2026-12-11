@@ -96,6 +96,8 @@ type sniffListener struct {
 	conns     chan net.Conn
 	closeOnce sync.Once
 	done      chan struct{}
+
+	mu        sync.Mutex
 	acceptErr error
 }
 
@@ -111,7 +113,9 @@ func (l *sniffListener) acceptLoop() {
 	for {
 		c, err := l.Listener.Accept()
 		if err != nil {
+			l.mu.Lock()
 			l.acceptErr = err
+			l.mu.Unlock()
 			l.closeOnce.Do(func() { close(l.done) })
 			return
 		}
@@ -144,8 +148,11 @@ func (l *sniffListener) Accept() (net.Conn, error) {
 	case c := <-l.conns:
 		return c, nil
 	case <-l.done:
-		if l.acceptErr != nil {
-			return nil, l.acceptErr
+		l.mu.Lock()
+		err := l.acceptErr
+		l.mu.Unlock()
+		if err != nil {
+			return nil, err
 		}
 		return nil, net.ErrClosed
 	}
