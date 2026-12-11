@@ -160,6 +160,13 @@ struct ChatView: View {
         .accessibilityLabel("Ajouter")
     }
 
+    // The pill hugs its label, so long model names are shortened here
+    // rather than letting the pill stretch across the row.
+    private var shortModelName: String {
+        guard let name = viewModel.selectedModel else { return "Modèle" }
+        return name.count > 18 ? String(name.prefix(17)) + "…" : name
+    }
+
     /// The model switcher, inside the composer like the Claude app's.
     private var modelMenu: some View {
         Menu {
@@ -176,9 +183,8 @@ struct ChatView: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(viewModel.selectedModel ?? "Modèle")
+                Text(shortModelName)
                     .lineLimit(1)
-                    .truncationMode(.middle)
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.semibold))
             }
@@ -186,7 +192,7 @@ struct ChatView: View {
             .foregroundStyle(RunyxColor.textMuted)
             .padding(.horizontal, 10)
             .frame(height: 34)
-            .frame(maxWidth: 170)
+            .fixedSize()
             .glassEffect(.regular.interactive(), in: .capsule)
         }
         .buttonStyle(.plain)
