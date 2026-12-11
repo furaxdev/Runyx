@@ -101,78 +101,64 @@ struct ChatView: View {
                 attachmentChips
             }
 
-            HStack(spacing: 10) {
-                modelMenu
-
-                Menu {
-                    Button {
-                        showCamera = true
-                    } label: {
-                        Label("Appareil photo", systemImage: "camera")
-                    }
-                    PhotosPicker(selection: $photosPickerItem, matching: .images) {
-                        Label("Photos", systemImage: "photo.on.rectangle")
-                    }
-                    Button {
-                        showFileImporter = true
-                    } label: {
-                        Label("Fichiers", systemImage: "doc")
-                    }
-                    Divider()
-                    // Read-only on purpose: only the PC itself can change
-                    // the permission mode (see docs/SECURITY.md).
-                    Button {} label: {
-                        Label("Autorisation : \(viewModel.permissionModeLabel)", systemImage: "forward.end.alt")
-                    }
-                    .disabled(true)
-                } label: {
-                    Image(systemName: "plus")
-                        .frame(width: 36, height: 36)
-                }
-                .buttonStyle(.glass)
-                .disabled(viewModel.isUploadingAttachment)
-
+            // One box, like the Claude app's composer: the text on its own
+            // full-width line, every control on the row below it. A single
+            // glass background, with plain buttons inside (no glass nested
+            // in glass).
+            VStack(alignment: .leading, spacing: 10) {
                 TextField(viewModel.isStreaming ? "(waiting for reply...)" : "Type a message...", text: $input, axis: .vertical)
-                    .lineLimit(1...5)
+                    .lineLimit(1...6)
                     .focused($inputFocused)
                     .disabled(viewModel.isTranscribing)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .glassEffect(in: .rect(cornerRadius: 20))
+                    .padding(.horizontal, 6)
+                    .padding(.top, 4)
 
-                Button {
-                    if viewModel.isStreaming {
-                        viewModel.stopStreaming()
-                    } else {
-                        toggleRecording()
-                    }
-                } label: {
-                    Image(systemName: leadingButtonIcon)
-                        .frame(width: 36, height: 36)
+                HStack(spacing: 8) {
+                    attachMenu
+                    modelMenu
+                    Spacer(minLength: 0)
+                    micButton
+                    sendButton
                 }
-                .buttonStyle(.glass)
-                .tint(viewModel.isRecording || viewModel.isStreaming ? RunyxColor.error : nil)
-
-                Button {
-                    let text = input
-                    input = ""
-                    viewModel.send(text)
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .frame(width: 36, height: 36)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(RunyxColor.accent)
-                .disabled((input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && viewModel.pendingAttachments.isEmpty) || viewModel.isStreaming)
             }
+            .padding(12)
+            .glassEffect(in: .rect(cornerRadius: 26))
         }
-        .padding(10)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.bottom, 8)
     }
 
-    /// Compact model-switcher, folded into the composer row per the
-    /// reference screenshot rather than living only in the Models tab.
+    private var attachMenu: some View {
+        Menu {
+            Button {
+                showCamera = true
+            } label: {
+                Label("Appareil photo", systemImage: "camera")
+            }
+            PhotosPicker(selection: $photosPickerItem, matching: .images) {
+                Label("Photos", systemImage: "photo.on.rectangle")
+            }
+            Button {
+                showFileImporter = true
+            } label: {
+                Label("Fichiers", systemImage: "doc")
+            }
+            Divider()
+            // Read-only on purpose: only the PC itself can change the
+            // permission mode (see docs/SECURITY.md).
+            Button {} label: {
+                Label("Autorisation : \(viewModel.permissionModeLabel)", systemImage: "forward.end.alt")
+            }
+            .disabled(true)
+        } label: {
+            circleIcon("plus", background: RunyxColor.surfaceSunken, foreground: RunyxColor.text)
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.isUploadingAttachment)
+        .accessibilityLabel("Ajouter")
+    }
+
+    /// The model switcher, inside the composer like the Claude app's.
     private var modelMenu: some View {
         Menu {
             ForEach(viewModel.availableModels, id: \.self) { name in
@@ -187,11 +173,67 @@ struct ChatView: View {
                 }
             }
         } label: {
-            Image(systemName: "cpu")
-                .frame(width: 36, height: 36)
+            HStack(spacing: 4) {
+                Text(viewModel.selectedModel ?? "Modèle")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .font(.subheadline)
+            .foregroundStyle(RunyxColor.textMuted)
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .frame(maxWidth: 170)
+            .background(RunyxColor.surfaceSunken, in: .capsule)
         }
-        .buttonStyle(.glass)
+        .buttonStyle(.plain)
         .disabled(viewModel.availableModels.isEmpty)
+        .accessibilityLabel("Modèle")
+    }
+
+    private var micButton: some View {
+        Button {
+            if viewModel.isStreaming {
+                viewModel.stopStreaming()
+            } else {
+                toggleRecording()
+            }
+        } label: {
+            let active = viewModel.isRecording || viewModel.isStreaming
+            circleIcon(leadingButtonIcon,
+                        background: active ? RunyxColor.error : RunyxColor.surfaceSunken,
+                        foreground: active ? .white : RunyxColor.text)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(viewModel.isStreaming ? "Arrêter" : "Dicter")
+    }
+
+    private var canSend: Bool {
+        !(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && viewModel.pendingAttachments.isEmpty) && !viewModel.isStreaming
+    }
+
+    private var sendButton: some View {
+        Button {
+            let text = input
+            input = ""
+            viewModel.send(text)
+        } label: {
+            circleIcon("arrow.up",
+                        background: canSend ? RunyxColor.accent : RunyxColor.surfaceSunken,
+                        foreground: canSend ? RunyxColor.accentContrast : RunyxColor.textMuted)
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend)
+        .accessibilityLabel("Envoyer")
+    }
+
+    private func circleIcon(_ name: String, background: Color, foreground: Color) -> some View {
+        Image(systemName: name)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(foreground)
+            .frame(width: 34, height: 34)
+            .background(background, in: .circle)
     }
 
     /// One removable chip per pending attachment, above the composer --
