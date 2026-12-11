@@ -32,8 +32,16 @@ import { copyToClipboard } from "../selection/clipboard.js";
 import type { RunyxClient } from "../api/client.js";
 import type { Conversation } from "../api/types.js";
 import type { MouseEvent as TuiMouseEvent } from "../term/input.js";
+import { drawMascot, MASCOT_CAPTION, MASCOT_COLS, MASCOT_ROWS, MASCOT_TICK_MS, reducedMotionFromEnv, type MascotState } from "../mascot/render.js";
 
 const STALL_TIMEOUT_MS = 20000;
+/** How long the mascot celebrates a finished reply. */
+const DONE_MS = 3000;
+/** How long the mascot stays upset after a failed reply. */
+const ERROR_MS = 8000;
+/** The mascot panel only shows when the terminal has room for it. */
+const MASCOT_PANEL_COLS = MASCOT_COLS + 4;
+const MASCOT_MIN_WIDTH = 70;
 const DOUBLE_CLICK_MS = 400;
 
 /**
@@ -85,6 +93,16 @@ export async function runChatScreen(terminal: Terminal, client: RunyxClient, opt
   let abortController: AbortController | null = null;
   let stallTimer: ReturnType<typeof setTimeout> | null = null;
   let quit = false;
+  let outcome: "done" | "error" | null = null;
+  let outcomeAt = 0;
+  const reducedMotion = reducedMotionFromEnv();
+
+  function mascotState(now: number): MascotState {
+    if (streaming) return stalled ? "sleep" : liveReply ? "working" : "thinking";
+    if (outcome === "error" && now - outcomeAt < ERROR_MS) return "error";
+    if (outcome === "done" && now - outcomeAt < DONE_MS) return "done";
+    return "idle";
+  }
 
   // Mouse-driven selection over the transcript (see src/selection/selection.ts):
   // the flat offset index and visible-line mapping are rebuilt every draw()
@@ -133,11 +151,31 @@ export async function runChatScreen(terminal: Terminal, client: RunyxClient, opt
     zones.reset();
     const theme = terminal.theme;
     const full: Rect = { row: 0, col: 0, width: screen.width, height: screen.height };
-    const [header, body, footer] = layoutFlex(full, "column", [
+    const [header, bodyFull, footer] = layoutFlex(full, "column", [
       { size: 1, data: "header" },
       { size: { flex: 1 }, data: "body" },
       { size: 3, data: "footer" },
     ]).map((x) => x.rect);
+
+    // The mascot sits in its own column right of the transcript, never
+    // over text, and only when the terminal is big enough for both.
+    let body = bodyFull;
+    if (bodyFull!.width >= MASCOT_MIN_WIDTH && bodyFull!.height >= MASCOT_ROWS + 3) {
+      const [transcript, panel] = layoutFlex(bodyFull!, "row", [
+        { size: { flex: 1 }, data: "transcript" },
+        { size: MASCOT_PANEL_COLS, data: "mascot" },
+      ]).map((x) => x.rect);
+      body = transcript;
+      const now = Date.now();
+      const state = mascotState(now);
+      const col = panel!.col + Math.floor((panel!.width - MASCOT_COLS) / 2);
+      drawMascot(screen, panel!.row + 1, col, state, now, theme.background, reducedMotion);
+      const caption = MASCOT_CAPTION[state];
+      const captionRect: Rect = { row: panel!.row + 1 + MASCOT_ROWS, col: panel!.col, width: panel!.width, height: 1 };
+      drawLine(screen, captionRect, captionRect.row, " ".repeat(Math.max(0, Math.floor((panel!.width - caption.length) / 2))) + caption, {
+        fg: state === "error" ? theme.danger : theme.textMuted,
+      });
+    }
 
     drawLine(screen, header!, header!.row, ` Runyx -- ${conversation.Title || opts.model} `, {
       fg: theme.accent,
@@ -183,6 +221,9 @@ export async function runChatScreen(terminal: Terminal, client: RunyxClient, opt
   }
 
   terminal.setDrawFn(draw);
+  // Keeps the mascot animating; the terminal diffs frames, so an
+  // unchanged screen costs nothing to "redraw".
+  const mascotTick = setInterval(() => terminal.requestRender(), MASCOT_TICK_MS);
 
   function stop(): void {
     abortController?.abort();
@@ -198,6 +239,7 @@ export async function runChatScreen(terminal: Terminal, client: RunyxClient, opt
     streaming = true;
     stalled = false;
     liveReply = "";
+    outcome = null;
     abortController = new AbortController();
     armStallTimer();
     terminal.setStreaming(true);
@@ -220,9 +262,15 @@ export async function runChatScreen(terminal: Terminal, client: RunyxClient, opt
         }
       );
       turns.push({ role: "assistant", content: liveReply });
+      outcome = "done";
+      outcomeAt = Date.now();
       await client.addMessage(conversation.ID, "assistant", liveReply);
     } catch (e) {
       const aborted = abortController?.signal.aborted;
+      if (!aborted) {
+        outcome = "error";
+        outcomeAt = Date.now();
+      }
       const content = aborted ? liveReply : `${liveReply}\n\n[error: ${(e as Error).message ?? e}]`;
       if (content.trim()) {
         turns.push({ role: "assistant", content });
@@ -271,6 +319,7 @@ export async function runChatScreen(terminal: Terminal, client: RunyxClient, opt
       if (quit) return;
       if (e.ctrl && (e.key === "c" || e.key === "q")) {
         quit = true;
+        clearInterval(mascotTick);
         terminal.off("key", onKey);
         terminal.off("mouse", onMouse);
         terminal.off("resize", onResize);

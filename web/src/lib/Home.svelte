@@ -2,6 +2,7 @@
   import { createEventDispatcher, onMount } from "svelte";
   import { api, type RegistryModel } from "./api";
   import Composer from "./Composer.svelte";
+  import Mascot from "./Mascot.svelte";
   import { PenLine, BookOpen, Code, FileText } from "./icons";
 
   export let installedModels: RegistryModel[] = [];
@@ -39,6 +40,7 @@
 </script>
 
 <div class="home">
+  <Mascot state={installedModels.length === 0 ? "sleep" : "idle"} size={64} label="Runyx" />
   <h1>{greeting()}</h1>
 
   {#if installedModels.length === 0}

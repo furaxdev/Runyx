@@ -30,12 +30,20 @@ struct CodeSessionView: View {
                     }
                     if session?.isRunning == true {
                         HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
+                            MascotView(state: .working, pixelSize: 1.5)
                             Text("Runyx travaille sur le PC…")
                                 .font(.subheadline)
                                 .foregroundStyle(RunyxColor.textMuted)
                         }
                         .id(Int.max)
+                    }
+                    if session?.isWaiting == true {
+                        HStack(spacing: 8) {
+                            MascotView(state: .thinking, pixelSize: 1.5)
+                            Text("Runyx attend ta validation.")
+                                .font(.subheadline)
+                                .foregroundStyle(RunyxColor.textMuted)
+                        }
                     }
                     if let error {
                         Text(error)

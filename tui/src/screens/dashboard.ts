@@ -10,6 +10,7 @@ import { drawBox } from "../widgets/box.js";
 import { drawLine } from "../widgets/text.js";
 import type { RunyxClient } from "../api/client.js";
 import type { DashboardStats } from "../api/types.js";
+import { drawMascot, MASCOT_COLS, MASCOT_ROWS, MASCOT_TICK_MS, reducedMotionFromEnv } from "../mascot/render.js";
 
 const REFRESH_MS = 3000;
 
@@ -21,6 +22,7 @@ export async function runDashboardScreen(terminal: Terminal, client: RunyxClient
   let stats: DashboardStats | null = null;
   let error: string | null = null;
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
+  const reducedMotion = reducedMotionFromEnv();
 
   async function refresh(): Promise<void> {
     try {
@@ -37,6 +39,12 @@ export async function runDashboardScreen(terminal: Terminal, client: RunyxClient
     const full: Rect = { row: 0, col: 0, width: screen.width, height: screen.height };
     const inner = drawBox(screen, full, { title: "Dashboard", borderFg: theme.border, fg: theme.accent });
     const body = insetRect(inner, 0);
+
+    // Asleep while the daemon can't be reached, idle otherwise; top right,
+    // only when there's room beside the stats.
+    if (body.width >= 60 && body.height >= MASCOT_ROWS) {
+      drawMascot(screen, body.row, body.col + body.width - MASCOT_COLS - 1, error ? "sleep" : "idle", Date.now(), theme.background, reducedMotion);
+    }
 
     if (error) {
       drawLine(screen, body, body.row, `error: ${error}`, { fg: theme.danger });
@@ -67,11 +75,13 @@ export async function runDashboardScreen(terminal: Terminal, client: RunyxClient
   terminal.setDrawFn(draw);
   await refresh();
   refreshTimer = setInterval(() => void refresh(), REFRESH_MS);
+  const mascotTick = setInterval(() => terminal.requestRender(), MASCOT_TICK_MS);
 
   return new Promise<DashboardScreenResult>((resolve) => {
     const onKey = (e: { key: string; ctrl: boolean }) => {
       if (e.key === "Escape" || e.key === "q") {
         if (refreshTimer) clearInterval(refreshTimer);
+        clearInterval(mascotTick);
         terminal.off("key", onKey);
         resolve({ action: "back" });
         return;

@@ -187,6 +187,15 @@ Windows and macOS backends are implemented against each platform's real
 API but weren't run against a real display anywhere this was built —
 see docs/BLOCKED.md.
 
+### The mascot
+
+The animated mascot reacts to what Runyx is doing: it waits (idle),
+thinks until the first token, works while a reply streams, celebrates
+when it is done, frowns on an error and sleeps when the PC can't be
+reached. The TUI shows it beside the chat when the terminal is at least
+70 columns wide; `RUNYX_TUI_REDUCED_MOTION=1` freezes it. After editing
+`mascot/*.svg`, run `go generate ./internal/mascot` and `scripts/build-ui.sh`.
+
 ### Runyx Code (sessions de code pilotables depuis le téléphone)
 
 Set `agent_work_dir` in `config.toml` to the folder that holds your

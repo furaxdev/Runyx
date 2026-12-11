@@ -9,6 +9,8 @@ import SwiftUI
 /// yet.
 struct HomeGreetingView: View {
     let firstName: String
+    /// The mascot's mood above the greeting (asleep when the PC is unreachable).
+    var mascot: MascotState = .idle
     var onShortcut: (String) -> Void
 
     private var greeting: String {
@@ -26,6 +28,8 @@ struct HomeGreetingView: View {
     var body: some View {
         VStack(spacing: 20) {
             Spacer()
+
+            MascotView(state: mascot, pixelSize: 4)
 
             Text(greeting)
                 .font(.system(.largeTitle, design: .serif, weight: .semibold))

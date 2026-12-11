@@ -16,11 +16,14 @@ struct DrawerView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Runyx")
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(RunyxColor.text)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
+                HStack(spacing: 10) {
+                    MascotView(state: .idle, pixelSize: 2)
+                    Text("Runyx")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(RunyxColor.text)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
 
                 row("Nouveau chat", icon: "square.and.pencil", selected: false) {
                     onSelect(.newChat)

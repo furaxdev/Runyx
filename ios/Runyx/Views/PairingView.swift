@@ -16,12 +16,8 @@ struct PairingView: View {
                 ZStack {
                     Circle()
                         .fill(RunyxColor.mascotBackdrop)
-                        .frame(width: 72, height: 72)
-                    Image("Mascot")
-                        .resizable()
-                        .interpolation(.none)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 88, height: 88)
+                    MascotView(state: viewModel.isPairing ? .thinking : (viewModel.pairingError != nil ? .error : .idle), pixelSize: 3)
                 }
 
                 VStack(spacing: 6) {

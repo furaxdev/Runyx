@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Mascot from "./Mascot.svelte";
   import { onMount, afterUpdate } from "svelte";
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -23,6 +24,15 @@
   export let initialAttachments: { file_name: string; kind: string; text: string }[] = [];
 
   let streaming = false;
+  // After a reply, the mascot celebrates (or frowns) for a moment.
+  let mascotFlash: "done" | "error" | null = null;
+  let mascotFlashTimer: ReturnType<typeof setTimeout> | null = null;
+  function flashMascot(kind: "done" | "error") {
+    mascotFlash = kind;
+    if (mascotFlashTimer) clearTimeout(mascotFlashTimer);
+    mascotFlashTimer = setTimeout(() => (mascotFlash = null), kind === "done" ? 3000 : 8000);
+  }
+  $: liveMascot = (stalled ? "sleep" : liveReply ? "working" : "thinking") as "sleep" | "working" | "thinking";
   let stalled = false;
   let liveReply = "";
   let currentAudio: HTMLAudioElement | null = null;
@@ -170,6 +180,7 @@
     streaming = true;
     stalled = false;
     liveReply = "";
+    mascotFlash = null;
     abortController = new AbortController();
     armStallTimer();
     try {
@@ -185,12 +196,14 @@
         { maxTokens: demoMaxTokens, temperature: demoTemperature }
       );
       await api.addMessage(conversationId, "assistant", liveReply);
+      flashMascot("done");
     } catch (e) {
       if (abortController?.signal.aborted) {
         // User-initiated Stop: keep whatever was generated so far, no error noise.
         if (liveReply) await api.addMessage(conversationId, "assistant", liveReply);
       } else {
         liveReply += `\n\n[Error: ${e}]`;
+        flashMascot("error");
         await api.addMessage(conversationId, "assistant", liveReply);
       }
     } finally {
@@ -307,6 +320,7 @@
     {/each}
     {#if streaming}
       <div class="msg assistant" in:fly={{ y: 10, duration: messageFlyDuration, easing: cubicOut }}>
+        <div class="live-mascot"><Mascot state={liveMascot} size={28} label={liveMascot === "thinking" ? "Runyx réfléchit" : ""} /></div>
         <div class="bubble">
           {liveReply}<span class="cursor">|</span>
           {#if stalled}
@@ -316,6 +330,11 @@
             </div>
           {/if}
         </div>
+      </div>
+    {/if}
+    {#if !streaming && mascotFlash}
+      <div class="mascot-flash" aria-live="polite">
+        <Mascot state={mascotFlash} size={28} label={mascotFlash === "done" ? "Réponse terminée" : "La réponse a échoué"} />
       </div>
     {/if}
   </div>
@@ -394,6 +413,15 @@
     max-width: 720px;
     width: 100%;
     margin: 0 auto;
+  }
+  .live-mascot,
+  .mascot-flash {
+    display: flex;
+    align-items: flex-end;
+    margin-bottom: 0.25rem;
+  }
+  .mascot-flash {
+    padding: 0 0.25rem;
   }
   .msg {
     display: flex;

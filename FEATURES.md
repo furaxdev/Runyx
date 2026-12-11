@@ -304,6 +304,14 @@ verify on real hardware.
       Tested with a scripted model (approval flow, path escapes, auto
       mode, risky code needs the PC, restart, long poll) and against a
       real daemon. Cloud sessions (subscription) are not built yet.
+- [x] Animated mascot everywhere — `mascot/*.svg` (idle, thinking,
+      working, done, error, sleep) is the single source: the web UI shows
+      the SVGs as is, and `go generate ./internal/mascot` turns them into
+      sprite data for iOS (SwiftUI Canvas) and the TUI (half blocks); a Go
+      test fails if the generated files drift. It follows the real state
+      (waiting for the first token, streaming, finished, failed, PC
+      unreachable) and honours Reduce Motion / prefers-reduced-motion /
+      `RUNYX_TUI_REDUCED_MOTION=1`.
 
 ## M5 — Voice & Android
 

@@ -129,7 +129,9 @@ struct CodeView: View {
                         .foregroundStyle(RunyxColor.accent)
                         .accessibilityLabel("Vous attend")
                 } else if session.isRunning {
-                    ProgressView().controlSize(.small)
+                    MascotView(state: .working, pixelSize: 1.5)
+                } else if session.status == "error" {
+                    MascotView(state: .error, pixelSize: 1.5)
                 }
             }
             .padding(.vertical, 4)

@@ -11,6 +11,8 @@ import UniformTypeIdentifiers
 struct ChatView: View {
     @Bindable var viewModel: RunyxViewModel
     @State private var input = ""
+    /// After a reply the mascot celebrates (or frowns) for a moment.
+    @State private var mascotFlash: MascotState?
     @State private var voiceRecorder = VoiceRecorder()
     @FocusState private var inputFocused: Bool
     @State private var showCamera = false
@@ -26,7 +28,8 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             if viewModel.messages.isEmpty && !viewModel.isStreaming {
-                HomeGreetingView(firstName: viewModel.firstName) { prompt in
+                HomeGreetingView(firstName: viewModel.firstName,
+                                 mascot: viewModel.availableModels.isEmpty && viewModel.chatError != nil ? .sleep : .idle) { prompt in
                     input = prompt
                     inputFocused = true
                 }
@@ -42,15 +45,34 @@ struct ChatView: View {
                                 if viewModel.liveReply.isEmpty {
                                     TypingIndicator()
                                 } else {
-                                    MessageBubble(role: "assistant", text: viewModel.liveReply, streaming: true)
-                                        .id("live-reply")
+                                    HStack(alignment: .bottom, spacing: 8) {
+                                        MascotView(state: .working, pixelSize: 1.5)
+                                        MessageBubble(role: "assistant", text: viewModel.liveReply, streaming: true)
+                                    }
+                                    .id("live-reply")
                                 }
+                            } else if let mascotFlash {
+                                MascotView(state: mascotFlash, pixelSize: 1.5)
+                                    .transition(.opacity)
+                                    .id("mascot-flash")
                             }
                         }
                         .padding(12)
                     }
                     .onChange(of: viewModel.messages.count) { _, _ in scrollToEnd(proxy) }
                     .onChange(of: viewModel.liveReply) { _, _ in scrollToEnd(proxy) }
+                    .onChange(of: viewModel.isStreaming) { wasStreaming, isStreaming in
+                        guard wasStreaming, !isStreaming else {
+                            if isStreaming { mascotFlash = nil }
+                            return
+                        }
+                        let flash: MascotState = viewModel.chatError == nil ? .done : .error
+                        mascotFlash = flash
+                        Task {
+                            try? await Task.sleep(for: .seconds(flash == .done ? 3 : 8))
+                            if mascotFlash == flash { withAnimation { mascotFlash = nil } }
+                        }
+                    }
                 }
             }
 
@@ -362,15 +384,18 @@ private struct BlinkingCursor: View {
 
 private struct TypingIndicator: View {
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<3, id: \.self) { i in
-                PulsingDot(delay: Double(i) * 0.15)
+        HStack(alignment: .bottom, spacing: 8) {
+            MascotView(state: .thinking, pixelSize: 1.5)
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { i in
+                    PulsingDot(delay: Double(i) * 0.15)
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(RunyxColor.surfaceSunken)
+            .clipShape(.rect(topLeadingRadius: 16, bottomLeadingRadius: 4, bottomTrailingRadius: 16, topTrailingRadius: 16))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(RunyxColor.surfaceSunken)
-        .clipShape(.rect(topLeadingRadius: 16, bottomLeadingRadius: 4, bottomTrailingRadius: 16, topTrailingRadius: 16))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
