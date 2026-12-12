@@ -179,3 +179,38 @@ func TestCheckoutOnlyFollowsStripe(t *testing.T) {
 		t.Fatalf("logout: %v", err)
 	}
 }
+
+func TestOptInFromSettings(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Config{APIURL: "https://api.example", SupabaseURL: "https://db.example", SupabaseAnonKey: "anon"}
+	m, err := Open(cfg, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := m.Status(); st.Enabled || !st.Available {
+		t.Fatalf("fresh status = %+v, want off but available", st)
+	}
+	if err := m.SetEnabled(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	// The opt-in survives a restart.
+	m, _ = Open(cfg, dir)
+	if !m.Status().Enabled {
+		t.Fatal("opt-in lost after reopening")
+	}
+	if err := m.SetEnabled(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = Open(cfg, dir)
+	if m.Status().Enabled {
+		t.Fatal("still on after turning it off")
+	}
+	// Without endpoints it cannot be turned on.
+	old := DefaultSupabaseURL
+	DefaultSupabaseURL = ""
+	defer func() { DefaultSupabaseURL = old }()
+	empty, _ := Open(Config{}, t.TempDir())
+	if err := empty.SetEnabled(context.Background(), true); err != ErrDisabled {
+		t.Fatalf("enable without endpoints = %v, want ErrDisabled", err)
+	}
+}

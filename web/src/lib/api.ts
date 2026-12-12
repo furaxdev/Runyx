@@ -501,6 +501,8 @@ export function sessionMascotCaption(s: CodeSession): string {
 
 export interface AccountStatus {
   enabled: boolean;
+  /** Can be turned on from Settings (the endpoints are known). */
+  available?: boolean;
   signed_in: boolean;
   email?: string;
   plan: "free" | "pro" | "max";
@@ -525,6 +527,11 @@ export const accountApi = {
   sendCode: async (email: string) => ok(await postJSON("/api/runyx/account/code", { email })),
   verify: async (email: string, code: string) => {
     const r = await postJSON("/api/runyx/account/verify", { email, code });
+    await ok(r.clone());
+    return (await r.json()) as AccountStatus;
+  },
+  setEnabled: async (enabled: boolean) => {
+    const r = await postJSON("/api/runyx/account/enable", { enabled });
     await ok(r.clone());
     return (await r.json()) as AccountStatus;
   },

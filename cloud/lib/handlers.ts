@@ -36,7 +36,7 @@ export async function entitlements(req: Request, env: Env, deps: Deps = {}): Pro
   const db = new Supabase(env, deps.fetch);
   const a = await authed(req, db);
   if (a.error) return a.error;
-  const subs = await db.subscriptions(a.user.id);
+  const subs = await db.subscriptions(a.user.id, bearer(req));
   return json({ user: { id: a.user.id, email: a.user.email }, ...entitlementsFor(subs, (deps.now ?? Date.now)()) });
 }
 

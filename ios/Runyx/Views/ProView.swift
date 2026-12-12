@@ -25,7 +25,7 @@ struct ProView: View {
             if let status {
                 Section("Ton compte") {
                     if !status.enabled {
-                        Text("Le compte Runyx n'est pas activé sur ce PC (section [cloud] de config.toml).")
+                        Text("Le compte Runyx n'est pas activé sur ce PC. Active-le dans les réglages web de ton PC (Runyx Pro).")
                     } else if !status.signedIn {
                         Text("Pas connecté. Connecte-toi depuis les réglages web de ton PC.")
                     } else {

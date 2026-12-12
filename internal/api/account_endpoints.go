@@ -27,6 +27,7 @@ func (e *AccountExtras) RegisterAccount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/runyx/account/refresh", e.handleRefresh)
 	mux.HandleFunc("POST /api/runyx/account/logout", e.handleLogout)
 	mux.HandleFunc("POST /api/runyx/account/checkout", e.handleCheckout)
+	mux.HandleFunc("POST /api/runyx/account/enable", e.handleEnable)
 }
 
 func accountStatus(err error) int {
@@ -109,6 +110,24 @@ func (e *AccountExtras) handleVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// handleEnable turns the cloud account on or off (PC only): until it is
+// on, the daemon makes no request to the cloud.
+func (e *AccountExtras) handleEnable(w http.ResponseWriter, r *http.Request) {
+	if !e.pcOnly(w, r) {
+		return
+	}
+	var req struct{ Enabled bool }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := e.Account.SetEnabled(r.Context(), req.Enabled); err != nil {
+		writeError(w, accountStatus(err), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, e.Account.Status())
 }
 
 func (e *AccountExtras) handleRefresh(w http.ResponseWriter, r *http.Request) {

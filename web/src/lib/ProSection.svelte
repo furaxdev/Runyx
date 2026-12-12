@@ -1,7 +1,7 @@
 <script lang="ts">
   // Runyx Pro: the optional cloud subscription. Local Runyx stays free
-  // and account-free; this section only does anything once [cloud] is
-  // enabled in config.toml.
+  // and account-free; nothing is sent to the cloud until the account is
+  // turned on here (or by [cloud] enabled = true in config.toml).
   import { onMount } from "svelte";
   import { accountApi, formatPrice, type AccountStatus, type CloudPlan } from "./api";
 
@@ -48,6 +48,11 @@
       code = "";
       codeSent = false;
     });
+  const enable = (on: boolean) =>
+    run(async () => {
+      status = await accountApi.setEnabled(on);
+      plans = on ? (await accountApi.plans()).plans : [];
+    });
   const logout = () => run(async () => void (status = await accountApi.logout()));
   const refresh = () => run(async () => void (status = await accountApi.refresh()));
   const subscribe = (plan: string) =>
@@ -69,13 +74,11 @@
   <h2>Runyx Pro</h2>
   <p class="note">Runyx en local reste gratuit, sans compte. L'abonnement ajoute des services cloud : relais à distance, synchronisation, gros modèles en ligne, sessions Code sur GPU distants et en conteneurs.</p>
 
-  {#if status && !status.enabled}
-    <p class="note">Le compte Runyx est désactivé sur ce PC : aucune requête n'est envoyée. Pour l'activer, ajoute dans <code>config.toml</code> :</p>
-    <pre>[cloud]
-enabled = true
-api_url = "https://…"
-supabase_url = "https://….supabase.co"
-supabase_anon_key = "…"</pre>
+  {#if status && !status.enabled && status.available}
+    <p class="note">Le compte Runyx est désactivé sur ce PC : aucune requête n'est envoyée au cloud.</p>
+    <button on:click={() => enable(true)} disabled={busy}>Activer le compte Runyx</button>
+  {:else if status && !status.enabled}
+    <p class="note">Le compte Runyx n'est pas disponible dans cette version (section <code>[cloud]</code> de <code>config.toml</code>).</p>
   {:else if status && !status.signed_in}
     <div class="row">
       <input type="email" placeholder="ton@email.fr" bind:value={email} disabled={busy} aria-label="Adresse e-mail" />
@@ -96,6 +99,9 @@ supabase_anon_key = "…"</pre>
       <button class="ghost" on:click={refresh} disabled={busy}>Actualiser</button>
       <button class="ghost" on:click={logout} disabled={busy}>Se déconnecter</button>
     </div>
+  {/if}
+  {#if status?.enabled && !status.signed_in}
+    <button class="ghost" on:click={() => enable(false)} disabled={busy}>Désactiver le compte</button>
   {/if}
 
   {#if status?.enabled && plans.length}
@@ -128,13 +134,6 @@ supabase_anon_key = "…"</pre>
   .note {
     font-size: 0.85rem;
     color: var(--text-muted);
-  }
-  pre {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    background: var(--bg-sunken);
-    padding: 0.6rem;
-    border-radius: var(--radius-sm);
   }
   .row {
     display: flex;

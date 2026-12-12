@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,9 +38,37 @@ type Config struct {
 	SupabaseAnonKey string `toml:"supabase_anon_key"`
 }
 
-// Ready reports whether the section is complete enough to use.
+// The official Runyx Pro deployment, used for any field [cloud] leaves
+// empty, so turning the account on needs no copy-pasting. The anon key
+// is public by design (row-level security protects the data).
+var (
+	DefaultAPIURL          = "https://tryrunyx.vercel.app"
+	DefaultSupabaseURL     = ""
+	DefaultSupabaseAnonKey = ""
+)
+
+// WithDefaults fills the empty fields from the official deployment.
+func (c Config) WithDefaults() Config {
+	if c.APIURL == "" {
+		c.APIURL = DefaultAPIURL
+	}
+	if c.SupabaseURL == "" {
+		c.SupabaseURL = DefaultSupabaseURL
+	}
+	if c.SupabaseAnonKey == "" {
+		c.SupabaseAnonKey = DefaultSupabaseAnonKey
+	}
+	return c
+}
+
+// Complete reports whether the endpoints are set, enabled or not.
+func (c Config) Complete() bool {
+	return strings.HasPrefix(c.APIURL, "https://") && strings.HasPrefix(c.SupabaseURL, "https://") && c.SupabaseAnonKey != ""
+}
+
+// Ready reports whether the section is enabled and complete enough to use.
 func (c Config) Ready() bool {
-	return c.Enabled && strings.HasPrefix(c.APIURL, "https://") && strings.HasPrefix(c.SupabaseURL, "https://") && c.SupabaseAnonKey != ""
+	return c.Enabled && c.Complete()
 }
 
 // Limits are the monthly allowances of a plan.
@@ -61,6 +90,7 @@ type Entitlements struct {
 // Status is what UIs show.
 type Status struct {
 	Enabled   bool      `json:"enabled"`
+	Available bool      `json:"available"` // can be turned on from Settings
 	SignedIn  bool      `json:"signed_in"`
 	Email     string    `json:"email,omitempty"`
 	Plan      string    `json:"plan"`
@@ -99,14 +129,56 @@ type Manager struct {
 	http *http.Client
 	now  func() time.Time
 
+	// enabled is [cloud].enabled, or the opt-in the PC's user turned on
+	// from Settings (a file next to account.json), whichever is set.
+	enabled   atomic.Bool
+	optInPath string
+
 	mu      sync.Mutex
 	sess    *session
 	lastErr string
 }
 
+// ready reports whether the account may talk to the cloud.
+func (m *Manager) ready() bool {
+	return m.enabled.Load() && m.cfg.Complete()
+}
+
+// CanEnable reports whether the account can be turned on from Settings
+// (the endpoints are known, from config.toml or the official defaults).
+func (m *Manager) CanEnable() bool { return m != nil && m.cfg.Complete() }
+
+// SetEnabled turns the cloud account on or off from Settings (PC only).
+// Off also signs out locally. [cloud].enabled = true in config.toml
+// keeps it on regardless.
+func (m *Manager) SetEnabled(ctx context.Context, on bool) error {
+	if on {
+		if !m.cfg.Complete() {
+			return ErrDisabled
+		}
+		if err := os.WriteFile(m.optInPath, []byte("on\n"), 0o600); err != nil {
+			return err
+		}
+		m.enabled.Store(true)
+		return nil
+	}
+	if err := os.Remove(m.optInPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if m.cfg.Enabled {
+		return nil
+	}
+	_ = m.Logout(ctx)
+	m.enabled.Store(false)
+	return nil
+}
+
 // Open loads a saved session from dataDir.
 func Open(cfg Config, dataDir string) (*Manager, error) {
-	m := &Manager{cfg: cfg, path: filepath.Join(dataDir, "account.json"), http: &http.Client{Timeout: 20 * time.Second}, now: time.Now}
+	cfg = cfg.WithDefaults()
+	m := &Manager{cfg: cfg, path: filepath.Join(dataDir, "account.json"), optInPath: filepath.Join(dataDir, "cloud-optin"), http: &http.Client{Timeout: 20 * time.Second}, now: time.Now}
+	_, optErr := os.Stat(m.optInPath)
+	m.enabled.Store(cfg.Enabled || optErr == nil)
 	data, err := os.ReadFile(m.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return m, nil
@@ -141,7 +213,7 @@ func (m *Manager) saveLocked() error {
 func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	st := Status{Enabled: m.cfg.Ready(), Plan: "free", Features: []string{}, Error: m.lastErr}
+	st := Status{Enabled: m.ready(), Available: m.cfg.Complete(), Plan: "free", Features: []string{}, Error: m.lastErr}
 	if m.sess == nil || !st.Enabled {
 		return st
 	}
@@ -167,7 +239,7 @@ func (m *Manager) Has(feature string) bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.cfg.Ready() {
+	if !m.ready() {
 		return false
 	}
 	if e := m.freshLocked(); e != nil {
@@ -242,7 +314,7 @@ func (m *Manager) authHeaders() map[string]string {
 // SendCode emails a one-time sign-in code (Supabase creates the account
 // on first use).
 func (m *Manager) SendCode(ctx context.Context, email string) error {
-	if !m.cfg.Ready() {
+	if !m.ready() {
 		return ErrDisabled
 	}
 	addr, err := mail.ParseAddress(email)
@@ -280,7 +352,7 @@ func (m *Manager) adopt(t tokenAnswer) {
 // Verify exchanges the emailed code for a session, then fetches what the
 // account may use.
 func (m *Manager) Verify(ctx context.Context, email, code string) (Status, error) {
-	if !m.cfg.Ready() {
+	if !m.ready() {
 		return Status{}, ErrDisabled
 	}
 	code = strings.TrimSpace(code)
@@ -330,7 +402,7 @@ func (m *Manager) token(ctx context.Context) (string, error) {
 
 // Refresh asks the cloud API what the account may use now.
 func (m *Manager) Refresh(ctx context.Context) error {
-	if !m.cfg.Ready() {
+	if !m.ready() {
 		return ErrDisabled
 	}
 	tok, err := m.token(ctx)
@@ -366,7 +438,7 @@ func (m *Manager) Logout(ctx context.Context) error {
 	m.sess, m.lastErr = nil, ""
 	err := m.saveLocked()
 	m.mu.Unlock()
-	if s != nil && m.cfg.Ready() {
+	if s != nil && m.ready() {
 		h := m.authHeaders()
 		h["Authorization"] = "Bearer " + s.AccessToken
 		_ = m.do(ctx, http.MethodPost, m.cfg.SupabaseURL+"/auth/v1/logout", h, nil, nil)
@@ -385,7 +457,7 @@ type CheckoutResult struct {
 // Checkout starts a subscription to plan: a Stripe page to open, or,
 // when the deployment runs in sandbox mode, a test subscription.
 func (m *Manager) Checkout(ctx context.Context, plan string) (CheckoutResult, error) {
-	if !m.cfg.Ready() {
+	if !m.ready() {
 		return CheckoutResult{}, ErrDisabled
 	}
 	tok, err := m.token(ctx)
@@ -407,7 +479,7 @@ func (m *Manager) Checkout(ctx context.Context, plan string) (CheckoutResult, er
 
 // Plans fetches the public list of offers.
 func (m *Manager) Plans(ctx context.Context) (json.RawMessage, error) {
-	if !m.cfg.Ready() {
+	if !m.ready() {
 		return nil, ErrDisabled
 	}
 	var raw json.RawMessage
@@ -419,9 +491,9 @@ func (m *Manager) Plans(ctx context.Context) (json.RawMessage, error) {
 const RefreshEvery = 6 * time.Hour
 
 // Start re-checks the entitlements in the background while signed in,
-// until ctx ends. It does nothing when [cloud] is not enabled.
+// until ctx ends. It makes no request while the account is off.
 func (m *Manager) Start(ctx context.Context) {
-	if m == nil || !m.cfg.Ready() {
+	if m == nil {
 		return
 	}
 	go func() {
@@ -431,7 +503,7 @@ func (m *Manager) Start(ctx context.Context) {
 			m.mu.Lock()
 			signedIn := m.sess != nil
 			m.mu.Unlock()
-			if signedIn {
+			if signedIn && m.ready() {
 				rctx, cancel := context.WithTimeout(ctx, time.Minute)
 				_ = m.Refresh(rctx)
 				cancel()

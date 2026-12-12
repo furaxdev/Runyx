@@ -15,8 +15,8 @@ create table if not exists public.subscriptions (
 
 create index if not exists subscriptions_user_id on public.subscriptions (user_id);
 
--- Row level security: a signed-in user may read their own rows; only the
--- API (service role, which bypasses RLS) writes them.
+-- Row level security: a signed-in user may read their own rows; writes
+-- only go through the secret-gated functions of 0002.
 alter table public.subscriptions enable row level security;
 drop policy if exists "read own subscriptions" on public.subscriptions;
 create policy "read own subscriptions" on public.subscriptions
@@ -28,4 +28,4 @@ create table if not exists public.keepalive (
   pinged_at timestamptz not null default now()
 );
 alter table public.keepalive enable row level security;
--- No policy: only the service role touches it.
+-- No policy: only runyx_keepalive() (0002) writes it.

@@ -361,7 +361,11 @@ sessions in disposable cloud containers. This first step ships the
 account, the plans and the entitlement checks; the services themselves
 come next. Prices are placeholders.
 
-Nothing talks to the cloud unless the PC's `config.toml` turns it on:
+Nothing talks to the cloud until the PC's user turns the account on:
+Settings > Runyx Pro > « Activer le compte Runyx » (PC only; it writes
+`cloud-optin` next to `account.json`), or `enabled = true` in the
+`[cloud]` section of `config.toml`. The official endpoints are built in;
+`[cloud]` can point elsewhere (a self-hosted deployment):
 
 ```toml
 [cloud]
@@ -371,19 +375,24 @@ supabase_url = "https://<project>.supabase.co"
 supabase_anon_key = "<public anon key>"
 ```
 
-Then Settings > Runyx Pro (web UI, on the PC) signs in by e-mail code
-and offers the plans. Signing in, signing out and subscribing are
-PC-only; phones (Settings drawer > Runyx Pro on iOS) can read the plan.
+Then the same section signs in by e-mail code and offers the plans.
+Signing in, signing out, subscribing and turning the account on or off
+are PC-only; phones (drawer > Runyx Pro on iOS) can read the plan.
 The daemon keeps the session in `account.json` (mode 0600), re-checks
 the entitlements every 6 hours and trusts its cache for 72 hours.
 
 ### Deploying the backend
 
-- `cloud/supabase/migrations/0001_accounts.sql`: apply it to the Supabase
-  project (tables `subscriptions` and `keepalive`, row-level security).
+- `cloud/supabase/migrations/`: apply `0001_accounts.sql` (tables
+  `subscriptions` and `keepalive`, row-level security) and
+  `0002_api_functions.sql` (the two write functions), then store the
+  SHA-256 of `RUNYX_DB_SECRET` in `private.api_secret` (see the file).
+- Supabase Auth > Email templates > Magic Link: the body must show the
+  code, `{{ .Token }}`, since Runyx signs in with the code, not a link.
 - Vercel (the repo root, which also serves the site) runs `api/*`.
   Environment variables:
-  - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`;
+  - `SUPABASE_URL`, `SUPABASE_ANON_KEY` (public), `RUNYX_DB_SECRET`
+    (random; the API never holds the service role key);
   - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`,
     `STRIPE_PRICE_MAX` (webhook: `/api/webhooks/stripe`);
   - `REVENUECAT_WEBHOOK_SECRET` (in-app purchases, webhook

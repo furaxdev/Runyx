@@ -234,8 +234,9 @@ applies the fixed refusals and the read-only list and asks for the rest.
 
 ## Runyx Pro account (2026-12-12)
 
-- Opt-in: with `[cloud]` off (the default) the daemon makes no request to
-  the cloud at all; local use needs no account.
+- Opt-in: until the account is turned on (Settings, PC only, or
+  `[cloud] enabled = true`) the daemon makes no request to the cloud at
+  all; local use needs no account.
 - Sign-in is a Supabase e-mail code. The session (access and refresh
   tokens) lives in `account.json`, mode 0600, never sent to phones.
 - Signing in, signing out and checkout are PC-only (`requireLocal`);
@@ -243,8 +244,10 @@ applies the fixed refusals and the read-only list and asks for the rest.
 - Checkout only opens `https://checkout.stripe.com/` URLs.
 - Webhooks are verified: Stripe's signature (HMAC-SHA256, 5-minute
   tolerance, constant-time compare) and RevenueCat's shared secret.
-  The service role key stays in Vercel; each user can only read their
-  own subscription rows (RLS).
+  The API does not hold the service role key: it reads a user's rows
+  with that user's own token (RLS), and writes only through two
+  SECURITY DEFINER functions that check `RUNYX_DB_SECRET` against a
+  SHA-256 stored in a schema the API cannot read.
 - Entitlements are cached 72 hours, so a short outage does not cut a
   paid feature, and an ended subscription stops within 3 days.
 - `BILLING_MODE=sandbox` grants test subscriptions without payment; it

@@ -30,7 +30,7 @@ func TestAccountRoutes(t *testing.T) {
 	if rec := do("GET", "/api/runyx/account", "", phone); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"plan":"free"`) || !strings.Contains(rec.Body.String(), `"enabled":false`) {
 		t.Fatalf("status for a phone = %d %s", rec.Code, rec.Body)
 	}
-	for _, path := range []string{"/api/runyx/account/code", "/api/runyx/account/verify", "/api/runyx/account/logout", "/api/runyx/account/checkout"} {
+	for _, path := range []string{"/api/runyx/account/code", "/api/runyx/account/verify", "/api/runyx/account/logout", "/api/runyx/account/checkout", "/api/runyx/account/enable"} {
 		if rec := do("POST", path, `{}`, phone); rec.Code != http.StatusForbidden {
 			t.Errorf("%s from a phone = %d, want 403", path, rec.Code)
 		}

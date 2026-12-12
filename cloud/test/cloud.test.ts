@@ -80,7 +80,11 @@ function fakeSupabase(rows: SubscriptionRow[] = []) {
       const auth = new Headers(init?.headers).get("authorization");
       return auth === "Bearer good" ? Response.json({ id: USER, email: "a@b.c" }) : new Response("no", { status: 401 });
     }
-    if (u.pathname === "/rest/v1/subscriptions" && (init?.method ?? "GET") === "GET") return Response.json(rows);
+    if (u.pathname === "/rest/v1/subscriptions" && (init?.method ?? "GET") === "GET") {
+      // Read with the user's own token (RLS), never a privileged key.
+      const auth = new Headers(init?.headers).get("authorization");
+      return auth === "Bearer good" ? Response.json(rows) : new Response("no", { status: 401 });
+    }
     if (u.host === "api.stripe.com") return Response.json({ url: "https://checkout.stripe.com/c/1" });
     if (init?.method === "POST") {
       writes.push({ path: u.pathname, body: JSON.parse(init.body as string) });
@@ -91,7 +95,7 @@ function fakeSupabase(rows: SubscriptionRow[] = []) {
   return { f, writes };
 }
 
-const env = { SUPABASE_URL: "https://db.example", SUPABASE_SERVICE_ROLE_KEY: "svc" };
+const env = { SUPABASE_URL: "https://db.example", SUPABASE_ANON_KEY: "anon", RUNYX_DB_SECRET: "dbs" };
 const req = (path: string, init: RequestInit = {}) => new Request("https://tryrunyx.vercel.app" + path, init);
 
 describe("handlers", () => {
@@ -111,7 +115,7 @@ describe("handlers", () => {
     s = fakeSupabase();
     const sandbox = await checkout(req("/api/checkout", auth), { ...env, BILLING_MODE: "sandbox" }, { fetch: s.f, now: () => NOW });
     expect(await sandbox.json()).toMatchObject({ sandbox: true, plan: "pro" });
-    expect(s.writes[0]!.body).toMatchObject({ source: "sandbox", user_id: USER });
+    expect(s.writes[0]).toMatchObject({ path: "/rest/v1/rpc/runyx_upsert_subscription", body: { secret: "dbs", p_source: "sandbox", p_user_id: USER } });
     s = fakeSupabase();
     const paid = await checkout(req("/api/checkout", auth), { ...env, STRIPE_SECRET_KEY: "sk", STRIPE_PRICE_PRO: "price_1" }, { fetch: s.f });
     expect(await paid.json()).toEqual({ url: "https://checkout.stripe.com/c/1" });
@@ -124,7 +128,7 @@ describe("handlers", () => {
     const body = JSON.stringify({ event: { type: "RENEWAL", app_user_id: USER, product_id: "runyx_max_monthly", expiration_at_ms: NOW, store: "APP_STORE", id: "e1" } });
     expect((await revenueCatWebhook(req("/x", { method: "POST", body, headers: { Authorization: "nope" } }), { ...env, REVENUECAT_WEBHOOK_SECRET: "rc" }, { fetch: s.f })).status).toBe(401);
     expect((await revenueCatWebhook(req("/x", { method: "POST", body, headers: { Authorization: "rc" } }), { ...env, REVENUECAT_WEBHOOK_SECRET: "rc" }, { fetch: s.f })).status).toBe(200);
-    expect(s.writes[0]!.body).toMatchObject({ plan: "max", source: "app_store" });
+    expect(s.writes[0]!.body).toMatchObject({ p_plan: "max", p_source: "app_store" });
   });
   test("keepalive: cron secret required, then writes the row", async () => {
     const s = fakeSupabase();
@@ -132,6 +136,6 @@ describe("handlers", () => {
     expect((await keepalive(req("/api/cron/keepalive", { headers: { Authorization: "Bearer c" } }), env, { fetch: s.f })).status).toBe(401);
     const ok = await keepalive(req("/api/cron/keepalive", { headers: { Authorization: "Bearer c" } }), { ...env, CRON_SECRET: "c" }, { fetch: s.f });
     expect(ok.status).toBe(200);
-    expect(s.writes[0]).toMatchObject({ path: "/rest/v1/keepalive", body: { id: 1 } });
+    expect(s.writes[0]).toMatchObject({ path: "/rest/v1/rpc/runyx_keepalive", body: { secret: "dbs" } });
   });
 });
