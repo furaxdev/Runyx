@@ -390,7 +390,8 @@ the entitlements every 6 hours and trusts its cache for 72 hours.
   `0002_api_functions.sql` (the two write functions), then store the
   SHA-256 of `RUNYX_DB_SECRET` in `private.api_secret` (see the file).
 - Supabase Auth > Email templates > Magic Link: the body must show the
-  code, `{{ .Token }}`, since Runyx signs in with the code, not a link.
+  code, `{{ .Token }}`, since Runyx signs in with the code, not a link:
+  paste `cloud/supabase/email/magic_link.html` (subject in its header).
 - Vercel (the repo root, which also serves the site) runs `api/*`.
   Environment variables:
   - `SUPABASE_URL`, `SUPABASE_ANON_KEY` (public), `RUNYX_DB_SECRET`
