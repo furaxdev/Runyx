@@ -11,8 +11,10 @@
 //   - shell commands go through internal/agent (policy, snapshot, diff,
 //     audit, secret redaction) and file writes through the same approval
 //     queue, so nothing irreversible happens without a human decision
-//     (or the PC owner's permission mode, which only ever auto-approves
-//     read-only commands, or any command in bypass);
+//     (or the PC owner's permission mode: in Auto, internal/automode lets
+//     read-only commands and ordinary project writes through, refuses
+//     destructive ones and asks a second model about the rest; bypass
+//     allows any command);
 //   - a risky command (inline interpreter code, see agent.RiskOf) can only
 //     be approved from the PC, never from a paired device.
 package codesession
@@ -33,6 +35,7 @@ import (
 
 	"github.com/furaxdev/runyx/internal/agent"
 	"github.com/furaxdev/runyx/internal/approval"
+	"github.com/furaxdev/runyx/internal/automode"
 	"github.com/furaxdev/runyx/internal/tools"
 )
 
@@ -155,8 +158,12 @@ type Manager struct {
 	Chat      ChatFunc
 	Approvals *approval.Queue
 	Modes     *approval.ModeStore
+	// AutoRules is the PC owner's [auto_mode] guidance for the Auto
+	// classifier (config.toml only, never a project file).
+	AutoRules automode.Rules
 
 	mu       sync.Mutex
+	breakers map[string]*automode.Breaker
 	sessions map[string]*Session
 	cancels  map[string]context.CancelFunc
 	// changed is closed and replaced whenever any session changes, so
@@ -180,7 +187,8 @@ func Open(root, dataDir string, chat ChatFunc, q *approval.Queue, modes *approva
 	m := &Manager{
 		Root: absRoot, DataDir: dataDir, Chat: chat, Approvals: q, Modes: modes,
 		sessions: map[string]*Session{}, cancels: map[string]context.CancelFunc{},
-		changed: make(chan struct{}),
+		breakers: map[string]*automode.Breaker{},
+		changed:  make(chan struct{}),
 	}
 	data, err := os.ReadFile(m.path())
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -524,7 +532,7 @@ func (m *Manager) setDecision(id, approvalID, decision string) {
 
 const systemPrompt = `You are Runyx Code, a coding agent working inside one project folder on the user's own computer.
 Use the tools to inspect and change the project: list_dir, read_file, write_file, run_command.
-Paths are relative to the project folder. Every write and most commands wait for the user's approval; if one is refused, do not retry it the same way, explain and ask.
+Paths are relative to the project folder. Writes and commands may wait for the user's approval or be refused by Runyx's safety checks; if one is refused, do not retry it the same way or try to get around the refusal: find a safer way, or explain and ask.
 run_command runs one program with arguments directly (no shell: no pipes, redirections or &&).
 Keep answers short. Reply in the language the user writes in.`
 
@@ -556,7 +564,7 @@ func (m *Manager) turn(ctx context.Context, id string) {
 	ag := agent.New(agent.Policy{WorkDir: dir}, m.approver(id))
 	ag.AuditLogDir = m.DataDir
 	ag.SnapshotDir = filepath.Join(m.DataDir, "code_snapshots")
-	reg := m.registry(id, dir, ag)
+	reg := m.registry(id, dir, model, ag)
 
 	for step := 0; step < maxSteps; step++ {
 		m.mu.Lock()
@@ -642,7 +650,11 @@ func (m *Manager) askHuman(ctx context.Context, id, kind, summary, detail string
 // owner's permission mode exactly like the daemon's own adapter.
 func (m *Manager) approver(id string) agent.ApprovalFunc {
 	return func(ctx context.Context, req agent.Request) (bool, agent.ApprovalScope) {
-		if m.Modes != nil {
+		if autoAllowed(ctx) {
+			return true, agent.ApprovalOnce
+		}
+		auto := m.autoOn()
+		if m.Modes != nil && !auto {
 			if allow, decided := m.Modes.Policy("command", agent.IsReadOnly(req.Command, req.Args)); decided {
 				if allow {
 					return true, agent.ApprovalOnce
@@ -662,6 +674,9 @@ func (m *Manager) approver(id string) agent.ApprovalFunc {
 			detail = fmt.Sprintf("RISK: %q\n", req.RiskReason) + detail
 		}
 		if m.askHuman(ctx, id, "command", req.String(), detail, req.Risky) {
+			if auto {
+				m.breaker(id).HumanApproved()
+			}
 			return true, agent.ApprovalOnce
 		}
 		return false, agent.ApprovalDenied
@@ -669,7 +684,7 @@ func (m *Manager) approver(id string) agent.ApprovalFunc {
 }
 
 // registry builds the four tools for one turn.
-func (m *Manager) registry(id, dir string, ag *agent.Agent) *tools.Registry {
+func (m *Manager) registry(id, dir, model string, ag *agent.Agent) *tools.Registry {
 	reg := tools.NewRegistry()
 	pathParam := map[string]any{"type": "string", "description": "Path relative to the project folder"}
 
@@ -744,8 +759,24 @@ func (m *Manager) registry(id, dir string, ag *agent.Agent) *tools.Registry {
 				return "", errors.New("refused by the PC's permission mode (plan)")
 			}
 		}
-		if m.Approvals == nil || !m.askHuman(ctx, id, "write_file", "écrire "+rel, detail, false) {
-			return "", errors.New("the user refused this write")
+		auto := m.autoOn()
+		approved := false
+		if auto {
+			res := m.autoDecide(ctx, id, dir, model, automode.Input{Action: automode.Action{Tool: "write_file", Path: filepath.ToSlash(rel), Content: a.Content}})
+			switch res.Outcome {
+			case automode.Allow:
+				approved = true
+			case automode.Refuse:
+				return "", refusalError(res.Refusal)
+			}
+		}
+		if !approved {
+			if m.Approvals == nil || !m.askHuman(ctx, id, "write_file", "écrire "+rel, detail, false) {
+				return "", errors.New("the user refused this write")
+			}
+			if auto {
+				m.breaker(id).HumanApproved()
+			}
 		}
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return "", err
@@ -771,6 +802,24 @@ func (m *Manager) registry(id, dir string, ag *agent.Agent) *tools.Registry {
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return "", err
+		}
+		if m.autoOn() {
+			// A command the policy refuses anyway skips Auto and fails
+			// (with its audit line) in ag.Execute below.
+			req := agent.Request{Command: a.Command, Args: a.Args, WorkDir: dir, Reason: a.Reason}
+			if ag.Policy.Validate(req) == nil {
+				res := m.autoDecide(ctx, id, dir, model, automode.Input{
+					Action:   automode.Action{Tool: "run_command", Command: a.Command, Args: a.Args},
+					ReadOnly: agent.IsReadOnly(a.Command, a.Args),
+					Risky:    agent.RiskOf(req) != "",
+				})
+				switch res.Outcome {
+				case automode.Allow:
+					ctx = withAutoAllowed(ctx)
+				case automode.Refuse:
+					return "", refusalError(res.Refusal)
+				}
+			}
 		}
 		res, err := ag.Execute(ctx, a.Command, a.Args, a.Reason)
 		if err != nil {

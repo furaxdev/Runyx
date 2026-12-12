@@ -121,7 +121,14 @@ func HTTPChat(client *http.Client, resolve func(ctx context.Context, model strin
 		if err != nil {
 			return Message{}, err
 		}
-		body, _ := json.Marshal(map[string]any{"model": model, "messages": msgs, "tools": defs, "stream": false})
+		payload := map[string]any{"model": model, "messages": msgs, "stream": false}
+		if len(defs) > 0 {
+			payload["tools"] = defs
+		}
+		if n := maxTokensFrom(ctx); n > 0 {
+			payload["max_tokens"] = n
+		}
+		body, _ := json.Marshal(payload)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1/chat/completions", bytes.NewReader(body))
 		if err != nil {
 			return Message{}, err

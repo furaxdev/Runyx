@@ -10,6 +10,8 @@ import (
 	"runtime"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/furaxdev/runyx/internal/automode"
 )
 
 // Config is the root on-disk configuration, stored as TOML.
@@ -41,6 +43,12 @@ type Config struct {
 	// interpreter (item 22) scoped to this directory. Empty (the
 	// default) disables it entirely, for the same reason.
 	InterpreterWorkDir string `toml:"interpreter_work_dir"`
+
+	// AutoMode is the PC owner's guidance for the "Auto" permission
+	// mode's classifier ([auto_mode]: environment, allow, soft_deny,
+	// hard_deny, as plain sentences). Only this file is read: a project
+	// can never widen what Auto lets through.
+	AutoMode automode.Rules `toml:"auto_mode"`
 
 	// GPUSaverEnabled turns on "GPU Saver"/"CPU Saver": for models that
 	// look like a known MoE family and don't comfortably fit in this

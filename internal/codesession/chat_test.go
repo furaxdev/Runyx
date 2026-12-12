@@ -25,7 +25,7 @@ func TestHTTPChatSendsToolsAndParsesToolCalls(t *testing.T) {
 
 	chat := HTTPChat(srv.Client(), func(context.Context, string) (string, error) { return srv.URL, nil })
 	m, _, _, _, _ := setup(t)
-	reply, err := chat(context.Background(), "m", []Message{{Role: "user", Content: "hi"}}, m.registry("x", t.TempDir(), nil).Defs())
+	reply, err := chat(context.Background(), "m", []Message{{Role: "user", Content: "hi"}}, m.registry("x", t.TempDir(), "m", nil).Defs())
 	if err != nil {
 		t.Fatal(err)
 	}

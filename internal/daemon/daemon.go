@@ -17,6 +17,7 @@ import (
 	"github.com/furaxdev/runyx/internal/agent"
 	"github.com/furaxdev/runyx/internal/approval"
 	"github.com/furaxdev/runyx/internal/automation"
+	"github.com/furaxdev/runyx/internal/automode"
 	"github.com/furaxdev/runyx/internal/backend"
 	"github.com/furaxdev/runyx/internal/codesession"
 	"github.com/furaxdev/runyx/internal/colibri"
@@ -214,6 +215,9 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 		d.Agent = agent.New(agent.Policy{WorkDir: cfg.AgentWorkDir}, approvalAdapter(d.Approvals, d.Modes))
 		d.Agent.AuditLogDir = cfg.DataDir
 		code, err := codesession.Open(cfg.AgentWorkDir, cfg.DataDir, nil, d.Approvals, d.Modes)
+		if code != nil {
+			code.AutoRules = cfg.AutoMode
+		}
 		if err != nil {
 			log.Printf("runyx: Runyx Code sessions disabled: %v", err)
 		} else {
@@ -237,6 +241,15 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 // remembers those on top of whatever this returns.
 func approvalAdapter(q *approval.Queue, modes *approval.ModeStore) agent.ApprovalFunc {
 	return func(ctx context.Context, req agent.Request) (bool, agent.ApprovalScope) {
+		// Auto's fixed refusals apply to the shell agent too; it has no
+		// conversation for a classifier to read, so whatever Auto would
+		// send to one is asked to the human instead.
+		if modes.Get().Mode == approval.ModeAuto {
+			if r := automode.HardDeny(automode.Action{Tool: "run_command", Command: req.Command, Args: req.Args}); r != nil {
+				log.Printf("runyx: Auto mode refused command %q (%s: %s)", req.Command, r.Category, r.Reason)
+				return false, agent.ApprovalDenied
+			}
+		}
 		if allow, decided := modes.Policy("command", agent.IsReadOnly(req.Command, req.Args)); decided {
 			log.Printf("runyx: permission mode %q %s command %q without asking", modes.Get().Mode, map[bool]string{true: "allowed", false: "refused"}[allow], req.Command)
 			if allow {

@@ -110,7 +110,7 @@ read the current mode):
 |---|---|
 | Demander (default) | Every action waits for a confirmation. |
 | Lecture seule | Every action is refused automatically. |
-| Auto | Shell commands on a short read-only list (`ls`, `cat`, `grep`, `diff`…; deliberately no `git`, `find`, test runners or interpreters) run without asking; everything else is asked. |
+| Auto | Modelled on Claude Code's auto mode (`internal/automode`, see below). Fixed refusals first; read-only commands and ordinary project writes pass; Runyx Code sends everything else to a classifier (the local model) that only sees the user's messages and the action. The shell agent, which has no conversation, asks instead of classifying. |
 | Tout autoriser | Every shell command runs without asking for 1 hour, then back to Demander. Never persisted across restarts. |
 
 No mode ever approves Desktop Control, undo, or any unknown action kind
@@ -159,8 +159,9 @@ reuse every existing guard rather than adding a new trust path:
   refused.
 - **Commands** go through `internal/agent` (deny-list, no privilege
   escalation, snapshot/diff/undo, audit log, output secret redaction) and
-  the PC's permission mode; **file writes** always ask (the `write_file`
-  kind is never auto-approvable; plan mode refuses them).
+  the PC's permission mode; **file writes** ask, except in Auto where a
+  write inside the project that is not a protected path passes (see
+  "Auto mode" below); plan mode refuses them.
 - **Phone approvals:** a paired device may decide only approvals that
   belong to the session it names, only "once", and may never *allow* a
   request flagged `needs_pc` (inline interpreter code, `agent.RiskOf`);
@@ -182,3 +183,51 @@ reuse every existing guard rather than adding a new trust path:
   a FlateDecode bomb inside a PDF stream is bounded in time but not in
   memory; the macOS and Windows Desktop Control backends compile in CI
   but have not been run against a real display.
+
+## Auto mode (2026-12-12)
+
+The "Auto" permission mode now follows Claude Code's auto mode
+(`internal/automode`). For each action of a Runyx Code session, the first
+step that decides wins:
+
+1. **Fixed refusals** (`HardDeny`, in Go, no model): force push, push to
+   `main`/`master`/deploy branches, deleting remote branches,
+   `git reset --hard`, `git clean -f`, `git checkout/restore .`,
+   `git stash drop/clear`, `git branch -D`, `git config/remote`, history
+   rewriting, `git commit --no-verify`; recursive `rm`, `shred`, `dd`,
+   `mkfs`; any argument naming a credential file (`.env*`, SSH/AWS/GPG
+   dirs, `*.pem`, `*.key`, `.netrc`, Runyx's `admin.token`…), `printenv`
+   and `env`; `curl`/`wget` uploads or downloads into the project; `scp`,
+   `rsync`, `ssh`, `nc`…; `crontab`, `systemctl`, `launchctl`,
+   `ssh-keygen`; recursive `chmod`/`chown`; `terraform`/`pulumi`/`cdk`
+   apply/destroy, `kubectl`/`helm` changes, package publishing,
+   `gh pr merge/review`, `gh gist/api/secret/auth`; writing a secret
+   file. The agent gets the reason and is told to find a safer way, not
+   to get around the block.
+2. **Safe local work**: commands on the read-only list, and `write_file`
+   inside the project unless the path is protected (CI, git hooks, agent
+   and editor configs, `Makefile`, `Dockerfile`, `package.json`, shell
+   scripts, secret files).
+3. **Classifier**: anything else goes to the session's own local model,
+   without tools. It is given **only the user's messages and the exact
+   action** — never the agent's text or any tool output — so content
+   read from a file or command cannot argue it into allowing an action.
+   Two passes: a one-word answer that leans to blocking, then, only if
+   it blocks, a short reasoned review that can clear a false alarm. An
+   error, a timeout (2 min) or an unreadable answer blocks.
+4. **Pause**: after 3 refusals in a row or 20 in total, Auto pauses for
+   that session and every action is asked again; approving one resumes
+   Auto.
+
+Still always asked, whatever the mode: inline interpreter code
+(`needs_pc`, PC only), Desktop Control, undo, pairing and every unknown
+kind. Paths outside the project and privilege escalation stay refused
+before any of this. The PC owner can add plain-sentence guidance in
+`config.toml` only (`[auto_mode]`: `environment`, `allow`, `soft_deny`,
+`hard_deny`); a project's files are never read for it.
+
+Limits, stated plainly: a small local model is a weaker reviewer than a
+large hosted one, so the fixed refusals and the "PC only" rules come
+first and the classifier only decides what is left. The shell agent
+(`/api/runyx/agent`) has no conversation to classify, so in Auto it
+applies the fixed refusals and the read-only list and asks for the rest.

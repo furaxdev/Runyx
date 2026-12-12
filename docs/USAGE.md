@@ -228,6 +228,26 @@ write outside its project (symlinks resolved, `.git` off limits).
   `DELETE …/{id}`, `GET /api/runyx/code/status`. Sessions are saved to
   `code_sessions.json` (0600) in the data dir.
 
+#### Auto mode for code sessions
+
+In Settings → Autorisations → **Auto** (PC only), a code session runs
+without asking for reads, commands on the read-only list and writes
+inside the project; destructive or secret-touching actions are refused
+outright and the agent is told why; everything else is reviewed by the
+local model, which only sees what you wrote and the action. After 3
+refusals in a row (or 20 in total) the session asks you again until you
+approve something. Optional guidance, in `config.toml` only:
+
+```toml
+[auto_mode]
+environment = ["github.com/me is my own account"]
+allow = ["running npm scripts defined in package.json"]
+soft_deny = ["deleting test files"]
+hard_deny = ["anything touching the prod/ folder"]
+```
+
+See docs/SECURITY.md ("Auto mode") for the exact rules.
+
 ### Admin access on this PC
 
 The actions below need "the human at this PC": a loopback request that

@@ -5,7 +5,7 @@
   const modes: { id: PermissionModeState["mode"]; label: string; help: string }[] = [
     { id: "ask", label: "Demander", help: "Chaque action attend votre confirmation." },
     { id: "plan", label: "Lecture seule", help: "Toute action est refusée automatiquement." },
-    { id: "auto", label: "Auto", help: "Les commandes qui ne font que lire (ls, cat, grep…) passent ; le reste est demandé." },
+    { id: "auto", label: "Auto", help: "Comme le mode auto de Claude : lectures et modifications du projet passent, les actions destructrices ou qui touchent aux secrets sont bloquées, le reste est relu par le modèle local avant de s'exécuter. Pause après 3 refus d'affilée." },
     { id: "bypass", label: "Tout autoriser", help: "Toutes les commandes shell passent sans confirmation pendant 1 heure, puis retour à « Demander »." },
   ];
 

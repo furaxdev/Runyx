@@ -216,7 +216,13 @@ verify on real hardware.
       secure_delete, strict mobile pairing parsing, TUI escape
       stripping, least-privilege CI. Plus permission modes like Claude
       Code's (Demander / Lecture seule / Auto / Tout autoriser), changed
-      only from the PC, never auto-approving Desktop Control.
+      only from the PC, never auto-approving Desktop Control. Auto now
+      follows Claude Code's auto mode (`internal/automode`): fixed
+      refusals, safe local work (reads, project writes), a local-model
+      classifier that only sees the user's messages and the action, and a
+      pause after 3 refusals in a row / 20 in total. Tested with a
+      scripted model (refusals, project writes, prompt isolation from tool
+      output, pause and resume); not yet run against a real local model.
 
 ## M3 — Knowledge
 
