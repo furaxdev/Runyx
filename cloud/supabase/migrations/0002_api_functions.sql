@@ -8,6 +8,7 @@
 --   insert into private.api_secret (id, sha256) values (1, '<hex sha256>')
 --   on conflict (id) do update set sha256 = excluded.sha256;
 
+create extension if not exists pgcrypto with schema extensions;
 create schema if not exists private;
 revoke all on schema private from public, anon, authenticated;
 

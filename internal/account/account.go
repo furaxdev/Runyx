@@ -43,8 +43,8 @@ type Config struct {
 // is public by design (row-level security protects the data).
 var (
 	DefaultAPIURL          = "https://tryrunyx.vercel.app"
-	DefaultSupabaseURL     = ""
-	DefaultSupabaseAnonKey = ""
+	DefaultSupabaseURL     = "https://mdqvmvfmkltkfisvijtv.supabase.co"
+	DefaultSupabaseAnonKey = "sb_publishable_UAKVqX3olJ507jhunfLq9g__RQkRLDh"
 )
 
 // WithDefaults fills the empty fields from the official deployment.

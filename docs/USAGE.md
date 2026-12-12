@@ -383,6 +383,8 @@ the entitlements every 6 hours and trusts its cache for 72 hours.
 
 ### Deploying the backend
 
+- The official deployment is the Supabase project `runyx` (Paris) and
+  this repo's Vercel project; the daemon has their public values built in.
 - `cloud/supabase/migrations/`: apply `0001_accounts.sql` (tables
   `subscriptions` and `keepalive`, row-level security) and
   `0002_api_functions.sql` (the two write functions), then store the
