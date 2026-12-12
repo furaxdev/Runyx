@@ -46,6 +46,7 @@ func (d *Daemon) NewHTTPServer() *http.Server {
 	desktopExtras.RegisterDesktop(mux)
 
 	(&api.PermissionModeExtras{Modes: d.Modes}).RegisterPermissionMode(mux)
+	(&api.AccountExtras{Account: d.Account}).RegisterAccount(mux)
 
 	perms := &api.PermissionsCenter{
 		Agent:         d.Agent,

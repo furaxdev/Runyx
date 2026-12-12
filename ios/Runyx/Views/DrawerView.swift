@@ -40,6 +40,9 @@ struct DrawerView: View {
                 row("Contrôle du PC", icon: "display", selected: screen == .desktop) {
                     onSelect(.screen(.desktop))
                 }
+                row("Runyx Pro", icon: "sparkles", selected: screen == .pro) {
+                    onSelect(.screen(.pro))
+                }
                 row("Réglages", icon: "gearshape", selected: screen == .settings) {
                     onSelect(.screen(.settings))
                 }

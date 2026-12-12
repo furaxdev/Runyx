@@ -25,3 +25,13 @@ describe("code session mascot", () => {
     expect(sessionMascotCaption(base)).toBe("");
   });
 });
+
+import { formatPrice } from "./api";
+
+describe("formatPrice", () => {
+  it("shows free, whole and decimal euro prices", () => {
+    expect(formatPrice(0)).toBe("Gratuit");
+    expect(formatPrice(1200)).toBe("12 €/mois");
+    expect(formatPrice(999)).toBe("9,99 €/mois");
+  });
+});

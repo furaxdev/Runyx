@@ -448,6 +448,16 @@ verify on real hardware.
       themselves -- it still only ever checks and reports, same as the
       manual command, never downloads or applies anything on its own.
 
+## Runyx Pro (optional subscription)
+
+- [x] Foundations: optional account (e-mail code), plans (free / Pro /
+      Max, placeholder prices), entitlement checks in the daemon
+      (`internal/account`), « Runyx Pro » screens on web and iOS,
+      Vercel API + Supabase schema (`cloud/`, `api/`), Stripe and
+      RevenueCat webhooks, daily Supabase keepalive, sandbox billing
+- [ ] Real payment keys, store products, prices
+- [ ] Services: relay, sync, hosted models, cloud Code, cloud containers
+
 ## Infra (cross-cutting, started in M0)
 
 - [x] Repo structure, `THIRD_PARTY.md`, `LICENSE` (MIT)

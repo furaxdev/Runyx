@@ -34,3 +34,6 @@ android/.idea/
 node_modules/
 .vercel
 .env*
+
+# cloud/
+cloud/node_modules/

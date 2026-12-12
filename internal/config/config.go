@@ -11,6 +11,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/furaxdev/runyx/internal/account"
 	"github.com/furaxdev/runyx/internal/automode"
 )
 
@@ -49,6 +50,10 @@ type Config struct {
 	// hard_deny, as plain sentences). Only this file is read: a project
 	// can never widen what Auto lets through.
 	AutoMode automode.Rules `toml:"auto_mode"`
+
+	// Cloud is the optional Runyx account ([cloud]), only for the paid
+	// cloud features. Off by default: no account, no network request.
+	Cloud account.Config `toml:"cloud"`
 
 	// GPUSaverEnabled turns on "GPU Saver"/"CPU Saver": for models that
 	// look like a known MoE family and don't comfortably fit in this

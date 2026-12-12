@@ -231,3 +231,21 @@ large hosted one, so the fixed refusals and the "PC only" rules come
 first and the classifier only decides what is left. The shell agent
 (`/api/runyx/agent`) has no conversation to classify, so in Auto it
 applies the fixed refusals and the read-only list and asks for the rest.
+
+## Runyx Pro account (2026-12-12)
+
+- Opt-in: with `[cloud]` off (the default) the daemon makes no request to
+  the cloud at all; local use needs no account.
+- Sign-in is a Supabase e-mail code. The session (access and refresh
+  tokens) lives in `account.json`, mode 0600, never sent to phones.
+- Signing in, signing out and checkout are PC-only (`requireLocal`);
+  paired phones can only read the status and the plans.
+- Checkout only opens `https://checkout.stripe.com/` URLs.
+- Webhooks are verified: Stripe's signature (HMAC-SHA256, 5-minute
+  tolerance, constant-time compare) and RevenueCat's shared secret.
+  The service role key stays in Vercel; each user can only read their
+  own subscription rows (RLS).
+- Entitlements are cached 72 hours, so a short outage does not cut a
+  paid feature, and an ended subscription stops within 3 days.
+- `BILLING_MODE=sandbox` grants test subscriptions without payment; it
+  must never be set on the production deployment.

@@ -352,6 +352,49 @@ runyx update                   # checks GitHub for a newer release
   AUR, deb/rpm, winget) — manifests exist but weren't built/published
   from this sandbox.
 
+## Runyx Pro (optional subscription, foundations)
+
+Running models on your PC is and stays free, with no account. Runyx Pro
+is an opt-in subscription for the cloud services: remote relay, sync
+between devices, big hosted models, cloud Code sessions and Code
+sessions in disposable cloud containers. This first step ships the
+account, the plans and the entitlement checks; the services themselves
+come next. Prices are placeholders.
+
+Nothing talks to the cloud unless the PC's `config.toml` turns it on:
+
+```toml
+[cloud]
+enabled = true
+api_url = "https://tryrunyx.vercel.app"
+supabase_url = "https://<project>.supabase.co"
+supabase_anon_key = "<public anon key>"
+```
+
+Then Settings > Runyx Pro (web UI, on the PC) signs in by e-mail code
+and offers the plans. Signing in, signing out and subscribing are
+PC-only; phones (Settings drawer > Runyx Pro on iOS) can read the plan.
+The daemon keeps the session in `account.json` (mode 0600), re-checks
+the entitlements every 6 hours and trusts its cache for 72 hours.
+
+### Deploying the backend
+
+- `cloud/supabase/migrations/0001_accounts.sql`: apply it to the Supabase
+  project (tables `subscriptions` and `keepalive`, row-level security).
+- Vercel (the repo root, which also serves the site) runs `api/*`.
+  Environment variables:
+  - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`;
+  - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`,
+    `STRIPE_PRICE_MAX` (webhook: `/api/webhooks/stripe`);
+  - `REVENUECAT_WEBHOOK_SECRET` (in-app purchases, webhook
+    `/api/webhooks/revenuecat`);
+  - `CRON_SECRET` (Vercel sends it to the cron);
+  - `PUBLIC_SITE_URL` (optional);
+  - `BILLING_MODE=sandbox` only for tests: "subscribing" then grants a
+    30-day test subscription without payment. Never set it in production.
+- `vercel.json` schedules `/api/cron/keepalive` daily: it writes one row
+  so the free Supabase project is never paused for inactivity.
+
 ## Known limitations in this milestone
 
 - `runyx pull` always re-downloads rather than consulting mirrors; mirror

@@ -496,3 +496,58 @@ export function sessionMascotCaption(s: CodeSession): string {
       return "";
   }
 }
+
+// ---- Runyx cloud account (internal/account) ----
+
+export interface AccountStatus {
+  enabled: boolean;
+  signed_in: boolean;
+  email?: string;
+  plan: "free" | "pro" | "max";
+  features: string[];
+  limits?: { cloud_model_tokens: number; cloud_code_hours: number; container_hours: number };
+  renews_at?: string | null;
+  checked_at?: string;
+  error?: string;
+}
+
+export interface CloudPlan {
+  id: "free" | "pro" | "max";
+  name: string;
+  monthly_cents: number;
+  features: { id: string; label: string; description: string }[];
+  limits: { cloud_model_tokens: number; cloud_code_hours: number; container_hours: number };
+}
+
+export const accountApi = {
+  status: () => fetch("/api/runyx/account").then((r) => json<AccountStatus>(r)),
+  plans: () => fetch("/api/runyx/account/plans").then((r) => json<{ plans: CloudPlan[] }>(r)),
+  sendCode: async (email: string) => ok(await postJSON("/api/runyx/account/code", { email })),
+  verify: async (email: string, code: string) => {
+    const r = await postJSON("/api/runyx/account/verify", { email, code });
+    await ok(r.clone());
+    return (await r.json()) as AccountStatus;
+  },
+  refresh: async () => {
+    const r = await postJSON("/api/runyx/account/refresh", {});
+    await ok(r.clone());
+    return (await r.json()) as AccountStatus;
+  },
+  logout: async () => {
+    const r = await postJSON("/api/runyx/account/logout", {});
+    await ok(r.clone());
+    return (await r.json()) as AccountStatus;
+  },
+  checkout: async (plan: string) => {
+    const r = await postJSON("/api/runyx/account/checkout", { plan });
+    await ok(r.clone());
+    return (await r.json()) as { url?: string; sandbox?: boolean; plan?: string; renews_at?: string };
+  },
+};
+
+/** "12 €/mois", or "Gratuit". */
+export function formatPrice(cents: number): string {
+  if (cents === 0) return "Gratuit";
+  const euros = cents / 100;
+  return `${Number.isInteger(euros) ? euros : euros.toFixed(2).replace(".", ",")} €/mois`;
+}

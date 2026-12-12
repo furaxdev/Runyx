@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { api, type UpdateCheckResult, type GPUSaverStatus } from "./api";
   import PermissionModeSection from "./PermissionModeSection.svelte";
+  import ProSection from "./ProSection.svelte";
 
   export let theme: "system" | "light" | "dark";
   export let reduceMotion: boolean;
@@ -33,6 +34,8 @@
 
 <div class="page">
   <h1>Settings</h1>
+
+  <ProSection />
 
   <PermissionModeSection />
 

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/furaxdev/runyx/internal/account"
 	"github.com/furaxdev/runyx/internal/agent"
 	"github.com/furaxdev/runyx/internal/approval"
 	"github.com/furaxdev/runyx/internal/automation"
@@ -83,6 +84,8 @@ type Daemon struct {
 	// Modes is the PC owner's permission mode (ask / plan / auto /
 	// bypass), consulted before anything reaches Approvals.
 	Modes *approval.ModeStore
+	// Account is the optional Runyx cloud account ([cloud] in config.toml).
+	Account *account.Manager
 
 	// Desktop is "Desktop Control": full screen/mouse/keyboard control
 	// from a paired device, gated by the same Approvals queue above.
@@ -199,6 +202,11 @@ func New(cfg config.Config, backendBinary string) (*Daemon, error) {
 		return nil, err
 	}
 	d.Modes = modes
+	if acct, err := account.Open(cfg.Cloud, cfg.DataDir); err != nil {
+		log.Printf("runyx: cloud account unavailable: %v", err)
+	} else {
+		d.Account = acct
+	}
 	desktopCtrl, err := desktopcontrol.NewController()
 	if err != nil {
 		// No real backend for this platform/session (e.g. Linux with
@@ -288,6 +296,7 @@ func (d *Daemon) StartEvictionLoop(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
 	d.stopEviction = cancel
 	d.Scheduler.Start()
+	d.Account.Start(ctx)
 	if !d.UpdateChecker.Disabled {
 		d.UpdateChecker.Start(ctx)
 	}
