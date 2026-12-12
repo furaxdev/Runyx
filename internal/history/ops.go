@@ -2,6 +2,7 @@ package history
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -63,6 +64,35 @@ func (s *Store) SetFolder(conversationID, folder string) error {
 func (s *Store) Rename(conversationID, title string) error {
 	_, err := s.db.Exec(`UPDATE conversations SET title = ? WHERE id = ?`, title, conversationID)
 	return err
+}
+
+// ErrNotFound is returned when a conversation doesn't exist.
+var ErrNotFound = errors.New("conversation not found")
+
+// DeleteConversation permanently removes a conversation and all its
+// messages (every branch), including their full-text index entries.
+func (s *Store) DeleteConversation(conversationID string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM messages WHERE conversation_id = ?`, conversationID); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM conversations WHERE id = ?`, conversationID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// Flush the WAL so deleted content doesn't linger in runyx.db-wal.
+	_, _ = s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return nil
 }
 
 // AddMessage appends a message to a branch of a conversation and bumps

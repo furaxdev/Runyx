@@ -5,6 +5,9 @@ on:
     branches: ["**"]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build-test-lint:
     runs-on: ubuntu-latest
@@ -31,8 +34,20 @@ jobs:
       - name: go build
         run: go build ./...
 
+      - name: Install Xvfb (real X server for internal/desktopcontrol's Linux test)
+        # Ubuntu's own mirrors have everything; the runner's extra
+        # packages.microsoft.com source sometimes answers 403 and fails
+        # apt-get update (seen 2026-12-11), so drop it first.
+        run: |
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r sudo rm -f
+          sudo apt-get update && sudo apt-get install -y xvfb
+
       - name: go test
-        run: go test -race ./...
+        # Wrapped in xvfb-run so internal/desktopcontrol's
+        # TestLinuxControllerAgainstRealXServer runs for real against a
+        # virtual X server instead of skipping for lack of $DISPLAY --
+        # same "real, not faked" bar as the rest of this suite.
+        run: xvfb-run -a --server-args="-screen 0 1280x800x24" go test -race ./...
 
       - name: No emoji in source/docs
         run: sh scripts/check-no-emoji.sh
@@ -53,8 +68,9 @@ jobs:
     strategy:
       matrix:
         include:
-          - goos: windows
-            goarch: amd64
+          # windows/amd64 is intentionally not in this CGO_ENABLED=0
+          # matrix: it needs the real GUI build (cgo + mingw-w64 + the
+          # bundled WebView2 headers), built separately below.
           - goos: darwin
             goarch: amd64
           - goos: darwin
@@ -74,6 +90,206 @@ jobs:
           CGO_ENABLED: "0"
         run: go build -o /tmp/runyx-${{ matrix.goos }}-${{ matrix.goarch }} ./cmd/runyx
 
+  windows-release:
+    # Builds the real Windows deliverable: Runyx.exe with the native
+    # WebView2 app window compiled in (cgo + mingw-w64, since this runs
+    # on an ubuntu-latest runner rather than on Windows itself), the
+    # mascot icon embedded, and no console window on double-click (see
+    # scripts/package/windows-release.sh for the details, including the
+    # EventToken.h case-mismatch shim mingw-w64 needs for the bundled
+    # WebView2.h to compile at all). windows/arm64 is not built here:
+    # Ubuntu's mingw-w64 packages only cross-compile to x86_64.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install mingw-w64 cross compiler
+        run: |
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r sudo rm -f
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
+      - name: Build and package Runyx.exe
+        run: sh scripts/package/windows-release.sh "ci-${{ github.sha }}" /tmp/windows-release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runyx-windows-amd64
+          path: |
+            /tmp/windows-release/runyx-windows-amd64.zip
+            /tmp/windows-release/SHA256SUMS.txt
+          if-no-files-found: error
+
+  windows-installer:
+    # The real, double-click, click-through-a-wizard Windows installer
+    # (scripts/package/runyx.iss, Inno Setup), built and compiled for
+    # real on a native Windows runner -- unlike windows-release above
+    # (which cross-compiles Runyx.exe itself from Linux via mingw-w64,
+    # already proven in CI), there's no practical way to run Inno
+    # Setup's compiler anywhere but Windows (or Wine, not attempted).
+    # This job builds Runyx.exe natively here too, rather than
+    # downloading windows-release's artifact, so it's a self-contained
+    # proof that the whole chain -- native cgo build, WebView2 window,
+    # icon, installer -- works start to finish on real Windows.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install mingw-w64 (cgo needs a real C/C++ compiler) and Inno Setup
+        shell: pwsh
+        run: |
+          choco install mingw --version 16.2.0 --no-progress -y
+          choco install innosetup --version 6.7.1 --no-progress -y
+      - name: Build Runyx.exe natively
+        run: |
+          set -eu
+          # No EventToken.h shim needed here, unlike windows-release.sh's
+          # Linux-hosted cross-compile: that shim relies on
+          # "EventToken.h" and "eventtoken.h" being two different files,
+          # true on a case-sensitive filesystem (ext4) but not on
+          # Windows' NTFS, which is case-preserving but case-INSENSITIVE
+          # -- the two names resolve to the very same file there. The
+          # first attempt at this job created the shim anyway and hit
+          # infinite self-inclusion recursion (the shim's own
+          # "#include eventtoken.h" resolved right back to itself).
+          # mingw-w64's real eventtoken.h already satisfies
+          # WebView2.h's "EventToken.h" include directly on Windows.
+          COMMIT="$(git rev-parse --short HEAD)"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          VERSION="ci-${{ github.sha }}"
+          export CGO_ENABLED=1
+          go build -ldflags "-H=windowsgui -X github.com/furaxdev/runyx/internal/version.Version=$VERSION -X github.com/furaxdev/runyx/internal/version.Commit=$COMMIT -X github.com/furaxdev/runyx/internal/version.BuildDate=$BUILD_DATE" \
+            -o scripts/package/Runyx.exe ./cmd/runyx
+      - name: Compile the installer with Inno Setup
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=0.0.0-ci /DSourceExe=Runyx.exe scripts\package\runyx.iss
+      - name: Smoke-test the installer silently, confirm it actually installs and configures
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem scripts\package\Output\*.exe | Select-Object -First 1
+          # /TASKS selects every configuration checkbox the wizard
+          # offers, so this proves the config steps actually do what
+          # their descriptions say, not just that Runyx.exe got copied.
+          Start-Process -FilePath $installer.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/TASKS=desktopicon,startupicon,addtopath" -Wait
+          $installed = "$env:LOCALAPPDATA\Programs\Runyx\Runyx.exe"
+          if (-not (Test-Path $installed)) { throw "Runyx.exe not found after silent install at $installed" }
+          & $installed version
+
+          $desktopShortcut = "$env:USERPROFILE\Desktop\Runyx.lnk"
+          if (-not (Test-Path $desktopShortcut)) { throw "desktop shortcut not created despite /TASKS=desktopicon" }
+          $startupShortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\Runyx.lnk"
+          if (-not (Test-Path $startupShortcut)) { throw "startup shortcut not created despite /TASKS=startupicon" }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($userPath -notlike "*Programs\Runyx*") { throw "install dir not added to user PATH despite /TASKS=addtopath" }
+
+          $uninstaller = Get-ChildItem "$env:LOCALAPPDATA\Programs\Runyx\unins*.exe" | Select-Object -First 1
+          Start-Process -FilePath $uninstaller.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          if (Test-Path $installed) { throw "Runyx.exe still present after silent uninstall" }
+          if (Test-Path $desktopShortcut) { throw "desktop shortcut still present after uninstall" }
+          if (Test-Path $startupShortcut) { throw "startup shortcut still present after uninstall" }
+          $userPathAfter = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($userPathAfter -like "*Programs\Runyx*") { throw "install dir still in user PATH after uninstall" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runyx-windows-installer
+          path: scripts/package/Output/*.exe
+          if-no-files-found: error
+
+  linux-release:
+    # Builds the real Linux desktop deliverable: a `runyx` binary with
+    # the native WebKitGTK app window compiled in (cgo; no cross
+    # compiler needed, ubuntu-latest *is* linux/amd64), a .desktop
+    # entry + icon set so it shows up as a real application, and both
+    # a .deb and an Arch Linux package via nfpm. linux/arm64 isn't
+    # built here -- that would need an arm64 GTK/WebKit2GTK sysroot,
+    # a much bigger lift than mingw-w64 was for Windows; the plain
+    # CGO_ENABLED=0 CLI-only linux/arm64 build above is unaffected.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install GTK3/WebKit2GTK dev headers and nfpm
+        run: |
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r sudo rm -f
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Build and package (.deb, Arch Linux, tarball)
+        run: sh scripts/package/linux-release.sh "ci-${{ github.sha }}" /tmp/linux-release
+      - name: Install and smoke-test the built .deb on this runner
+        run: |
+          set -eu
+          sudo dpkg -i /tmp/linux-release/*.deb | tee /tmp/dpkg-install.log
+          grep -q "Runyx is installed" /tmp/dpkg-install.log
+          runyx version
+          test -f /usr/share/applications/runyx.desktop
+          test -f /usr/share/icons/hicolor/256x256/apps/runyx.png
+          sudo dpkg -r runyx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runyx-linux-amd64
+          path: |
+            /tmp/linux-release/*.deb
+            /tmp/linux-release/*.pkg.tar.zst
+            /tmp/linux-release/runyx-linux-amd64.tar.gz
+            /tmp/linux-release/SHA256SUMS.txt
+          if-no-files-found: error
+
+  darwin-release:
+    # Builds the real macOS deliverable on an actual macOS runner (no
+    # cross-compile trickery needed, or possible, for a cgo + Cocoa/
+    # WebKit build): a genuine Runyx.app bundle with the native window
+    # compiled in and a real .icns generated from the mascot icon via
+    # the standard sips/iconutil toolchain. GOARCH set to amd64/arm64
+    # would still need the other arch's clang target, which cgo
+    # cross-arch builds don't handle for free the way plain Go
+    # cross-compilation does, so this needs a runner of the matching
+    # architecture, not a matrix entry.
+    #
+    # Intel (macos-13, amd64) isn't built here: that runner sat queued
+    # for 24h with zero progress on a real run of this job and was
+    # then cancelled by GitHub -- not a flake, a capacity/availability
+    # problem with that runner pool on this account, confirmed by a
+    # second run hitting the exact same stall. Re-adding an Intel leg
+    # needs a runner label actually available here, which hasn't been
+    # verified; see docs/DECISIONS.md.
+    runs-on: macos-26 # Apple Silicon -- same image the `ios` job already runs on
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build and package Runyx.app + installer .pkg
+        run: sh scripts/package/macos-release.sh "ci-${{ github.sha }}" /tmp/darwin-release
+      - name: Smoke-test the .pkg installer, confirm it actually installs
+        run: |
+          set -eu
+          pkg="$(ls /tmp/darwin-release/*.pkg)"
+          sudo installer -pkg "$pkg" -target /
+          test -d /Applications/Runyx.app
+          /Applications/Runyx.app/Contents/MacOS/Runyx version
+          sudo rm -rf /Applications/Runyx.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runyx-darwin-arm64
+          path: |
+            /tmp/darwin-release/runyx-darwin-arm64.zip
+            /tmp/darwin-release/*.pkg
+            /tmp/darwin-release/SHA256SUMS.txt
+          if-no-files-found: error
+
   web:
     runs-on: ubuntu-latest
     defaults:
@@ -90,12 +306,43 @@ jobs:
         run: npm test
       - name: build
         run: npm run build
+      - name: embedded UI is up to date
+        # internal/webui/dist is go:embed'ed; a stale copy ships an old UI.
+        working-directory: .
+        run: |
+          rm -rf internal/webui/dist
+          mkdir -p internal/webui/dist
+          cp -r web/dist/. internal/webui/dist/
+          if [ -n "$(git status --porcelain internal/webui/dist)" ]; then
+            git status --porcelain internal/webui/dist
+            echo "internal/webui/dist is stale: run scripts/build-ui.sh and commit the result."
+            exit 1
+          fi
 
   tui:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: tui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+      - name: bun install
+        run: bun install --frozen-lockfile
+      - name: typecheck
+        run: bun run typecheck
+      - name: test
+        run: bun test
+
+  # The optional Runyx Pro backend (Vercel functions + Supabase), see
+  # cloud/ and api/: pure handlers, tested with a fake fetch.
+  cloud:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloud
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -116,6 +363,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Without a Gradle cache every run re-downloads every dependency
+          # from Maven Central, which has been answering 429 Too Many
+          # Requests to these runners.
+          cache: gradle
       # android-actions/setup-android@v3 defaults to installing the
       # legacy "tools" package, which no longer exists in the SDK
       # repository and makes the action fail outright. Install just
@@ -126,6 +377,7 @@ jobs:
         run: |
           mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
           curl -sS -o cmdline-tools.zip "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+          echo "2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  cmdline-tools.zip" | sha256sum -c -
           unzip -q cmdline-tools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
           mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
           yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" \
@@ -137,3 +389,331 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug testDebugUnitTest --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runyx-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  ios:
+    # Real compile verification for ios/ (SwiftUI, Liquid Glass) --
+    # written in a Linux sandbox with no Xcode/Swift compiler
+    # available, so this job (a real macOS runner with real Xcode) is
+    # the only place this code is ever actually type-checked before a
+    # maintainer opens it. Builds for the Simulator, not a real
+    # device: that needs no code-signing identity/provisioning
+    # profile, which this repo doesn't have (and shouldn't -- that's a
+    # maintainer's own Apple Developer account, not CI's), so this
+    # proves "the code compiles" without attempting to prove "the
+    # build can ship", which is still a manual step (see
+    # ios/README.md). macos-26's default Xcode is already 26.x, but
+    # the "select the newest Xcode 26.x" step below pins to it
+    # explicitly rather than trusting the runner image's current
+    # default, since that default changes over time (see
+    # docs/DECISIONS.md) -- Liquid Glass (.glassEffect(),
+    # GlassEffectContainer, .buttonStyle(.glass/.glassProminent)) only
+    # exists in the iOS 26 SDK, which ships with Xcode 26, not the
+    # Xcode 16.x these runners also still carry as their old default.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Select the newest installed Xcode 26.x (this app's code needs the iOS 26 SDK for Liquid Glass)
+        run: |
+          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$latest" ]; then
+            echo "No Xcode 26.x install found on this runner. What IS installed:" >&2
+            ls /Applications | grep -i xcode >&2
+            exit 1
+          fi
+          echo "Selecting $latest"
+          sudo xcode-select -s "$latest/Contents/Developer"
+      - name: Report the Xcode/SDK this runner actually has
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+      - name: Generate the Xcode project from project.yml
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build for the Simulator (no code signing needed)
+        working-directory: ios
+        run: |
+          xcodebuild -project Runyx.xcodeproj -scheme Runyx \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Boot a Simulator and screenshot the app (visual check for Liquid Glass)
+        # Nobody here has ever actually seen this UI rendered -- compiling
+        # proves the Swift/SwiftUI type-checks, not that .glassEffect()/
+        # .buttonStyle(.glass/.glassProminent) actually look like glass, or
+        # that the layout doesn't overlap/clip on a real screen size. This
+        # installs the Simulator build from the step above onto a real
+        # booted Simulator (same Xcode 26.x selected earlier, so the iOS 26
+        # Liquid Glass APIs render for real, not stubbed out) and launches
+        # it for real, then screenshots the pairing screen it opens to by
+        # default (no paired PC in CI, so this is always the first screen
+        # a fresh install shows -- exactly where most of the Liquid Glass
+        # usage is: the QR/paste buttons, the text field, the error
+        # banner).
+        working-directory: ios
+        run: |
+          runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.name|startswith("iOS")) | select(.isAvailable)] | sort_by(.version) | last | .identifier')
+          echo "Using runtime: $runtime"
+
+          udid=$(xcrun simctl list devices -j | jq -r --arg rt "$runtime" '(.devices[$rt] // []) | map(select(.isAvailable)) | (.[0].udid // empty)')
+
+          if [ -z "$udid" ]; then
+            echo "No pre-created Simulator for $runtime, creating one"
+            devicetype=$(xcrun simctl list devicetypes -j | jq -r '([.devicetypes[] | select(.name=="iPhone 17")][0].identifier) // ([.devicetypes[] | select(.name|startswith("iPhone"))][-1].identifier)')
+            udid=$(xcrun simctl create RunyxCI "$devicetype" "$runtime")
+          fi
+          echo "Using Simulator: $udid"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
+          app_path=$(find build-sim/Build/Products -maxdepth 2 -name "Runyx.app" | head -1)
+          if [ -z "$app_path" ]; then
+            echo "Runyx.app not found under build-sim/Build/Products:" >&2
+            find build-sim/Build/Products >&2
+            exit 1
+          fi
+          bundle_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app_path/Info.plist")
+
+          xcrun simctl install "$udid" "$app_path"
+          xcrun simctl launch "$udid" "$bundle_id"
+          sleep 8
+          xcrun simctl io "$udid" screenshot runyx-simulator-pairing-screen.png
+          xcrun simctl shutdown "$udid" || true
+      - name: Upload the Simulator screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: runyx-ios-simulator-screenshot
+          path: ios/runyx-simulator-pairing-screen.png
+          retention-days: 14
+      - name: Set up Go (to run a real runyx serve for the pairing test below)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build a real runyx binary
+        run: go build -o ios/runyx-server ./cmd/runyx
+      - name: Start a real runyx serve
+        # listen_addr must be non-loopback for the daemon to issue a
+        # pairing QR/URL at all (buildPairingInfo in
+        # internal/api/voice_endpoints.go refuses otherwise, since a
+        # loopback-bound daemon can't actually be reached by a real
+        # phone) -- 0.0.0.0 satisfies that check while still accepting
+        # the loopback request this same job makes to fetch the
+        # pairing URL below.
+        working-directory: ios
+        run: |
+          mkdir -p "$HOME/Library/Application Support/runyx"
+          # agent_work_dir turns Runyx Code on; two demo projects and a
+          # few saved sessions give the Code screen screenshot something
+          # real to show (sessions are read from code_sessions.json).
+          mkdir -p "$HOME/runyx-projects/site-perso" "$HOME/runyx-projects/parser"
+          cat > "$HOME/Library/Application Support/runyx/config.toml" <<EOF
+          listen_addr = "0.0.0.0:11535"
+          agent_work_dir = "$HOME/runyx-projects"
+          EOF
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          cat > "$HOME/Library/Application Support/runyx/code_sessions.json" <<EOF
+          [
+           {"id":"cs_demo1","title":"Ajouter un mode sombre au site","project":"site-perso","model":"qwen2.5-coder-7b","status":"idle","pinned":true,"origin":"pc","preview":"C'est fait : le thème suit le réglage du système.","created_at":"$now","updated_at":"$now","version":3},
+           {"id":"cs_demo2","title":"Corriger les tests du parser","project":"parser","model":"qwen2.5-coder-7b","status":"idle","pinned":false,"origin":"iPhone","preview":"Les 12 tests passent maintenant.","created_at":"$now","updated_at":"$now","version":5},
+           {"id":"cs_demo3","title":"Expliquer la structure du projet","project":"","model":"qwen2.5-coder-7b","status":"error","pinned":false,"origin":"pc","preview":"arrêtée","created_at":"$now","updated_at":"$now","version":2}
+          ]
+          EOF
+          chmod 600 "$HOME/Library/Application Support/runyx/code_sessions.json"
+          ./runyx-server serve > runyx-serve.log 2>&1 &
+          echo "RUNYX_SERVE_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11535/api/runyx/dashboard >/dev/null 2>&1; then
+              echo "runyx serve is up"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "runyx serve never came up; log:" >&2
+          cat runyx-serve.log >&2
+          exit 1
+      - name: Build the UI test bundle (before minting the pairing code)
+        # Pairing codes are single-use and expire after 10 minutes, and a
+        # cold build-for-testing alone can take longer than that -- one
+        # real run minted its code at 05:57:44 and only started the test
+        # at 06:08:12, so pairing (correctly) refused the expired code.
+        # Building first means the code below is minted seconds before
+        # the test types it.
+        working-directory: ios
+        run: |
+          xcodebuild build-for-testing -project Runyx.xcodeproj -scheme Runyx \
+            -destination "platform=iOS Simulator,id=$SIM_UDID"
+      - name: Fetch a real pairing URL from the running daemon
+        # Rewrites the advertised host to 127.0.0.1: the daemon
+        # auto-detects its own LAN IP for the host a real phone would
+        # use (pairing.LocalIPv4()), but the Simulator and the daemon
+        # are the same machine here, and routing a Simulator connection
+        # back to this runner's own LAN-facing IP is exactly the kind
+        # of self-connection that can be blocked by a runner's network
+        # setup for reasons that have nothing to do with this app's own
+        # code. 127.0.0.1 sidesteps that uncertainty entirely -- the
+        # port, pairing code and certificate fingerprint are untouched
+        # real values from the real daemon, and 127.0.0.1 passes the
+        # app's own LAN-or-loopback validation
+        # (PairedHost.swift's isPrivateOrLocalHost) exactly as a real
+        # LAN IP would.
+        run: |
+          # Minting a pairing code is an admin action: only the human at
+          # this PC (holder of this boot's admin secret) may do it.
+          # The code is single-use and expires after 10 minutes, but the
+          # runner can take more than that to launch a UI test. So this
+          # step only writes the minting script; the test step runs it
+          # the moment the test asks for a code (see PairingFlowUITests).
+          cat > /tmp/runyx_mint_pairing.sh <<'MINT'
+          set -euo pipefail
+          admin=$(cat "$HOME/Library/Application Support/runyx/admin.token")
+          echo "::add-mask::$admin"
+          resp=$(curl -fsS -X POST http://127.0.0.1:11535/api/runyx/pairing/qrcode-matrix \
+            -H "Content-Type: application/json" \
+            -H "X-Runyx-Admin: $admin" \
+            -d '{"DeviceName":"ci-simulator"}')
+          url=$(echo "$resp" | jq -r '.url')
+          d=$(echo "$url" | sed -E 's/^runyx:\/\/pair\?d=//')
+          pad=$(( (4 - ${#d} % 4) % 4 ))
+          padded="$d"
+          for ((i = 0; i < pad; i++)); do padded="${padded}="; done
+          std=$(echo "$padded" | tr '_-' '/+')
+          decoded=$(echo "$std" | base64 -D)
+          # host:port:single-use-code:cert-fingerprint (see internal/pairing)
+          IFS=':' read -r old_host port code fingerprint <<< "$decoded"
+          echo "::add-mask::$code"
+          new_payload="127.0.0.1:${port}:${code}:${fingerprint}"
+          new_d=$(printf '%s' "$new_payload" | base64 -b 0 | tr '+/' '-_' | tr -d '=' | tr -d '\n')
+          echo "::add-mask::$d"
+          echo "::add-mask::$new_d"
+          pairing_url="runyx://pair?d=${new_d}"
+          echo "$pairing_url" > /tmp/runyx_pairing_url.tmp && mv /tmp/runyx_pairing_url.tmp /tmp/runyx_pairing_url.txt
+          echo "Pairing URL written to /tmp/runyx_pairing_url.txt (host rewritten to 127.0.0.1; port, single-use code and certificate fingerprint are real; code masked)"
+          MINT
+          chmod 700 /tmp/runyx_mint_pairing.sh
+      - name: Run the real pairing UI test (against the real runyx serve above)
+        # A real XCUITest (ios/RunyxUITests/PairingFlowUITests.swift):
+        # types the real pairing URL above into the real pairing
+        # screen, taps the real "Pair" button, and confirms the real
+        # Chat screen appears. The first real, automated, end-to-end
+        # proof that pairing actually works, not just that
+        # `parsePairingURL` unit-tests pass or that the app compiles.
+        # Unlike the two build-only steps elsewhere in this job,
+        # CODE_SIGNING_ALLOWED=NO is deliberately NOT passed here: a
+        # real device build has no certificate to sign with at all, but
+        # a Simulator *test* run still needs Xcode's normal automatic
+        # ad-hoc "sign to run locally" signing (free, no Apple ID
+        # required for Simulator) so XCTest can actually attach to and
+        # launch the app under test -- disabling signing entirely
+        # caused the first real run of this test to fail with "Timed
+        # out while launching application via Xcode" (see
+        # docs/DECISIONS.md).
+        #
+        # The screenshot is NOT taken via `app.screenshot()` inside the
+        # test -- that API showed real, reproducible duplicate
+        # rendering of Liquid Glass content unrelated to anything in
+        # this app's own views (see docs/DECISIONS.md's 2026-12-10
+        # entries). Instead, the test signals readiness via a sentinel
+        # file and waits; this step runs xcodebuild in the background,
+        # polls for that sentinel, and captures the real framebuffer
+        # with `xcrun simctl io screenshot` -- the same proven-good
+        # mechanism the Simulator-screenshot step above already uses.
+        working-directory: ios
+        run: |
+          rm -f /tmp/runyx_ui_test_ready /tmp/runyx_ui_test_code_ready /tmp/runyx_ui_test_wants_code /tmp/runyx_pairing_url.txt
+          # Mint the pairing code only once the test is running and asks.
+          ( for i in $(seq 1 900); do
+              if [ -f /tmp/runyx_ui_test_wants_code ]; then bash /tmp/runyx_mint_pairing.sh; break; fi
+              sleep 2
+            done ) &
+          xcodebuild test-without-building -project Runyx.xcodeproj -scheme Runyx \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -only-testing:RunyxUITests/PairingFlowUITests/testPairWithRealRunyxServe &
+          test_pid=$!
+
+          # 180s (90*2s) wasn't the real test's own runtime (it passes
+          # in ~40-65s once started) -- it was `xcodebuild`'s own
+          # build-for-testing + install + launch time, which on a real
+          # run after a project.yml change (invalidated derived-data
+          # caches) took over 8 minutes before "Test Suite ... started"
+          # ever printed, let alone finished. The loop below gave up
+          # long before the sentinel could possibly appear. 20 minutes
+          # (240*5s) gives real margin over that.
+          sentinel_seen=0
+          for i in $(seq 1 600); do
+            if [ -f /tmp/runyx_ui_test_ready ]; then
+              echo "UI test signaled ready; capturing the real framebuffer"
+              xcrun simctl io "$SIM_UDID" screenshot /tmp/runyx-paired-chat-screenshot.png
+              sentinel_seen=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$sentinel_seen" = "0" ]; then
+            echo "::warning::the UI test's sentinel file never appeared within 20 minutes -- see if the test itself still passes below"
+          fi
+          # Second capture: the test then opens Runyx Code and signals again.
+          for i in $(seq 1 60); do
+            if [ -f /tmp/runyx_ui_test_code_ready ]; then
+              xcrun simctl io "$SIM_UDID" screenshot /tmp/runyx-code-screenshot.png
+              break
+            fi
+            sleep 2
+          done
+
+          wait "$test_pid"
+      - name: Upload the paired-chat screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: runyx-ios-paired-chat-screenshot
+          path: |
+            /tmp/runyx-paired-chat-screenshot.png
+            /tmp/runyx-code-screenshot.png
+          retention-days: 14
+      - name: Stop the real runyx serve
+        if: always()
+        run: kill "$RUNYX_SERVE_PID" 2>/dev/null || true
+      - name: Build an unsigned .ipa for real-device sideloading
+        # A second build, this time for a real device (-sdk iphoneos, not
+        # the Simulator above) with code signing turned off entirely. No
+        # Apple Developer account or certificate exists in this repo or in
+        # CI (and shouldn't -- that's a maintainer's own account, never
+        # committed), so this can't produce something installable as-is.
+        # It's meant to be re-signed on a Windows/Linux machine with
+        # Sideloadly (or similar) using the user's own free Apple ID,
+        # entirely without a Mac -- see ios/README.md's "Installing on a
+        # real iPhone without a Mac" section.
+        working-directory: ios
+        run: |
+          xcodebuild -project Runyx.xcodeproj -scheme Runyx \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          app_path=$(find build/Build/Products -maxdepth 2 -name "Runyx.app" | head -1)
+          if [ -z "$app_path" ]; then
+            echo "Runyx.app not found under build/Build/Products:" >&2
+            find build/Build/Products >&2
+            exit 1
+          fi
+          mkdir -p Payload
+          cp -r "$app_path" Payload/
+          zip -r Runyx-unsigned.ipa Payload
+      - name: Upload the unsigned .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: runyx-ios-unsigned-ipa
+          path: ios/Runyx-unsigned.ipa
+          retention-days: 14

@@ -56,6 +56,47 @@ verify on real hardware.
       testDebugUnitTest` ran 4 real JUnit tests for the pairing-URL
       codec, all passing. Never run on an emulator or a real device —
       no AVD/device was available here. See docs/MANUAL_TESTS.md.
+- [~] B8 iOS — SwiftUI app mirroring the Android app's feature set
+      (pairing via live QR scan or pasted link, streaming chat,
+      push-to-talk voice), with Apple's Liquid Glass (iOS 26) on its
+      control layer and the pairing token in the Keychain rather than
+      `UserDefaults`. Navigation is a hamburger drawer like the Claude
+      app's (New chat, Routines, Models, Desktop Control, Settings,
+      then the PC's recent conversations; phone chats are saved to the
+      PC's history like the web UI's), replacing an earlier tab bar;
+      the chat greets the user by name (`GET /api/runyx/whoami`, same
+      as web's Home.svelte) with shortcut prompts before the first
+      message; Routines can be created (preset schedules or cron),
+      paused, run now and inspected; Models picks the paired PC's
+      installed model; Settings holds Disconnect and app info. The composer
+      itself puts the model picker, a "+" attachment menu (camera,
+      Photos, Files — all three upload through the existing
+      `POST /api/runyx/attachments` endpoint from item 17/31, shown as
+      removable chips, merged into the sent message exactly as
+      `web/src/lib/Chat.svelte` does), the mic, and send in one row,
+      matching the reference Claude-app composer layout (see
+      docs/DECISIONS.md's 2026-12-10 entry). Written in this
+      Linux sandbox with no Mac/Xcode
+      available, so its verification is entirely
+      `.github/workflows/ci.yml`'s `ios` job on a real `macos-26`
+      GitHub Actions runner: XcodeGen → `xcodebuild`, both for the
+      Simulator and, unsigned, for a real device (the real-device
+      build is uploaded as a workflow artifact so it can be sideloaded
+      onto a real iPhone with Sideloadly/AltStore PAL, no Mac needed) —
+      *and* the Simulator build is actually installed, launched, and
+      screenshotted on a real booted Simulator (`runyx-ios-simulator-screenshot`
+      artifact), so there's a real rendered screenshot of the Liquid
+      Glass pairing screen from every push, not just a compile check.
+      **Pairing itself is also exercised for real**: the `ios` job
+      builds and runs a real `runyx serve` on the CI runner, and a real
+      XCUITest (`RunyxUITests`) types a real pairing URL from that real
+      daemon into the real pairing screen, taps the real "Pair" button,
+      and confirms the real Chat screen appears — screenshotted too
+      (`runyx-ios-paired-chat-screenshot` artifact). Chat (sending an
+      actual message) and voice (push-to-talk) are not exercised this
+      way yet, and VisionKit's live camera QR scanner has no CI
+      equivalent (no camera in a Simulator); never used interactively
+      by the author either. See `ios/README.md` and docs/BLOCKED.md.
 
 ## M1 — Engine
 
@@ -86,6 +127,24 @@ verify on real hardware.
       connection is plain HTTP, restricted in code to private LAN
       ranges and `.local` names (Android's `network_security_config.xml`
       can't express that restriction by subnet).
+- [x] GPU Saver / CPU Saver (not in the original numbered spec) — large
+      MoE models that don't comfortably fit in RAM+VRAM can be served
+      via [colibri](https://github.com/JustVugg/colibri) instead of
+      llama-server, streaming unused experts from disk. Off by default
+      (`gpu_saver_enabled` in config.toml); never fetched or run
+      automatically — `runyx gpu-saver import <model>` is the one
+      explicit, visible step that both fetches colibri and converts a
+      model for it. `internal/colibri`'s Fetcher is unit tested against
+      a fake release server (same "tested selection logic, not
+      exercised against the real network in this sandbox" caveat as
+      llama.cpp/whisper.cpp — see docs/BLOCKED.md); its asset naming
+      and archive layout (a flat `coli` Python launcher beside native
+      engine binaries and shaders) were verified against a real
+      download of colibri v2.1.0's Linux release, not guessed from
+      documentation. The "is this worth it" recommendation
+      (`colibri.Recommended`) matches known MoE family names, not real
+      GGUF architecture metadata Runyx doesn't parse yet — an honest
+      heuristic, not a guarantee; see docs/DECISIONS.md.
 
 ## M2 — Chat & UI
 
@@ -98,8 +157,9 @@ verify on real hardware.
       reportlab); audio/video transcription plumbing tested against a
       fake whisper-cli binary + real ffmpeg; chunking for oversized
       content is implemented, actual RAG-based retrieval of chunks lands
-      with item 16 (M3). Drag-and-drop/paste in the UI not implemented —
-      file picker only.
+      with item 16 (M3). File picker, drag-and-drop, and clipboard paste
+      (a pasted screenshot or copied file, not just plain text) are all
+      wired in the Composer to the same upload pipeline.
 - [x] 29. UI identity — Svelte UI built and actually served by the daemon
       (verified live: `curl localhost:11535/` returns the built page);
       collapsible sidebar (Chat/Models/Agent tabs, recents grouped by
@@ -121,6 +181,48 @@ verify on real hardware.
       (Moondream/SmolVLM/Qwen-VL) was never actually pulled or run here
       (needs a real llama-server binary, see docs/BLOCKED.md) — the
       degrade-to-OCR-only path IS the one exercised live.
+- [~] 32. Desktop Control — full screen + mouse + keyboard control of
+      the PC from a paired device (`internal/desktopcontrol`), gated by
+      a human confirmation on the PC itself, reusing `internal/approval`
+      exactly as the shell agent does (never auto-approved just because
+      a device is paired). Sessions are exclusive and time-boxed
+      (15 min, then re-approval). HTTP surface: `/api/runyx/desktop/
+      request|screenshot|input|end` (`internal/api/
+      desktop_endpoints.go`), unit + HTTP-handler tested (6 tests) with
+      a recorder controller. **Linux backend is real and verified
+      against a real (virtual, Xvfb) X server**, in this sandbox and now
+      in CI (`TestLinuxControllerAgainstRealXServer`): real XTEST
+      FakeInput input injection, real GetImage screen capture, pure Go
+      (no cgo) via `github.com/jezek/xgb`. Windows (GDI + user32, also
+      pure Go, no cgo) and macOS (Quartz/Core Graphics, cgo, gated to
+      the native darwin-release job) backends are written against each
+      platform's real, documented API and compile cross-platform, but
+      were never run against a real display on either OS — no Windows or
+      macOS machine in this sandbox; see docs/BLOCKED.md. `web/src/lib/
+      ApprovalBanner.svelte` is the first UI anywhere that shows a
+      pending approval at all (closing a separate, pre-existing gap —
+      the approval queue had no client surface before this). iOS gets a
+      new "Desktop" tab (`DesktopControlView.swift`): request control,
+      poll the live screenshot, tap-to-click, type text, named-key
+      buttons.
+- [x] 33. SECURITY update — security-only pass from nine audits, all
+      fixes tested (see docs/SECURITY.md for the trust model, the full
+      fixed list and what is deliberately still open): PC-only actions
+      (a paired device can no longer approve its own requests), model
+      pull path traversal, shell-agent confinement and private
+      snapshots, archive extraction, file-parsing DoS limits, approval
+      prompt anti-spoofing, security headers and body limits, opt-in
+      update check, working portable mode, conversation deletion with
+      secure_delete, strict mobile pairing parsing, TUI escape
+      stripping, least-privilege CI. Plus permission modes like Claude
+      Code's (Demander / Lecture seule / Auto / Tout autoriser), changed
+      only from the PC, never auto-approving Desktop Control. Auto now
+      follows Claude Code's auto mode (`internal/automode`): fixed
+      refusals, safe local work (reads, project writes), a local-model
+      classifier that only sees the user's messages and the action, and a
+      pause after 3 refusals in a row / 20 in total. Tested with a
+      scripted model (refusals, project writes, prompt isolation from tool
+      output, pause and resume); not yet run against a real local model.
 
 ## M3 — Knowledge
 
@@ -201,6 +303,24 @@ verify on real hardware.
       daemon.TokenStore), plus device revocation. Tested over HTTP. The
       "modifiable en un clic" part is a UI concern — the API exists,
       a settings screen consuming it doesn't yet.
+- [x] Runyx Code sessions (`internal/codesession`) — persistent coding
+      sessions on the PC (list/read/write/run tools, confined to one
+      project under `agent_work_dir`), followed live and approved from
+      the iOS **Code** screen (devices, pinned, recent, "Vous attend"),
+      the web UI's **Code** tab and the TUI's **Code** screen.
+      Tested with a scripted model (approval flow, path escapes, auto
+      mode, risky code needs the PC, restart, long poll) and against a
+      real daemon. Cloud sessions (subscription) are not built yet.
+- [x] Animated mascot everywhere — `mascot/*.svg` (idle, thinking,
+      working, done, error, sleep) is the single source: the web UI shows
+      the SVGs as is, and `go generate ./internal/mascot` turns them into
+      sprite data for iOS (SwiftUI Canvas) and the TUI (half blocks); a Go
+      test fails if the generated files drift. In Runyx Code it follows
+      the session's exact state from the daemon (thinking, working + tool,
+      waiting for an approval, done, failed); the plain chat only shows it
+      at rest on the home screen (asleep when the PC is unreachable). It
+      honours Reduce Motion / prefers-reduced-motion /
+      `RUNYX_TUI_REDUCED_MOTION=1`.
 
 ## M5 — Voice & Android
 
@@ -280,9 +400,27 @@ verify on real hardware.
       detected via fsnotify, and a real HMAC-SHA256 signature verified
       over a real HTTP request. Not wired into the daemon's default
       config (no scheduled tasks or watched folders ship by default —
-      opt-in only, matching §7); an API/CLI to add tasks through
-      `runyx serve` itself (vs. constructing `automation.Scheduler`
-      directly) is a near-term follow-up.
+      opt-in only, matching §7). **"Routines"** closes the API/CLI gap
+      noted above: `internal/routines.Store` (SQLite, own
+      `routines.db`, same `0o600`-tightening pattern as
+      `internal/history`) persists a saved prompt + cron expression +
+      model across restarts, and `internal/api.RoutinesExtras` exposes
+      full CRUD plus run-now and run-history over
+      `/api/runyx/routines*` (unit + HTTP-handler tested, 14 tests —
+      create/list/toggle/delete, a rejected invalid-cron create rolling
+      back its row, and run-now recording a real failed `Run` when no
+      backend is available in this sandbox, consistent with
+      docs/BLOCKED.md). A Routine is deliberately narrower than the
+      shell agent (item 21) or Runyx Code's tool loop: it only ever
+      does one thing, a single chat completion against a named model
+      (reusing `bench.Run` + `Server.ensureInstance` as-is) — no tools,
+      no shell, no file access, no more dangerous than a scheduled chat
+      message to yourself. `NewHTTPServer` restores every
+      enabled routine's schedule on daemon startup, since
+      `automation.Scheduler` itself stays in-memory-only. No real model
+      execution was verified end to end here (same llama.cpp-binary
+      limitation as item 12/31); the error path (no backend available)
+      is what's actually exercised.
 - [x] 30. Distribution — portable mode (`RUNYX_PORTABLE=1`, unit
       tested) and signed self-updates (`runyx update` checks GitHub for
       real — tested against the real, currently-release-less
@@ -298,7 +436,27 @@ verify on real hardware.
       breakdown and `docs/MANUAL_TESTS.md`. No signing key is embedded
       yet (`internal/update.PublicKeyHex` is empty by design — see
       docs/DECISIONS.md) so `runyx update` reports the latest release
-      but refuses to auto-apply until a maintainer wires one up.
+      but refuses to auto-apply until a maintainer wires one up. The
+      daemon can also check automatically, **opt-in only** since the
+      SECURITY update (`update_check = true` in config.toml; off by
+      default so nothing leaves the machine unasked):
+      `internal/update.Checker` then runs the same check every 6h (and
+      once on startup) alongside the idle-eviction loop, caches the
+      result, and serves it from `GET /api/runyx/update` so the web UI
+      (a new "About" section in Settings) can show "a newer version is
+      available" without the user ever running `runyx update`
+      themselves -- it still only ever checks and reports, same as the
+      manual command, never downloads or applies anything on its own.
+
+## Runyx Pro (optional subscription)
+
+- [x] Foundations: optional account (e-mail code), plans (free / Pro /
+      Max, placeholder prices), entitlement checks in the daemon
+      (`internal/account`), « Runyx Pro » screens on web and iOS,
+      Vercel API + Supabase schema (`cloud/`, `api/`), Stripe and
+      RevenueCat webhooks, daily Supabase keepalive, sandbox billing
+- [ ] Real payment keys, store products, prices
+- [ ] Services: relay, sync, hosted models, cloud Code, cloud containers
 
 ## Infra (cross-cutting, started in M0)
 
@@ -325,3 +483,7 @@ verify on real hardware.
       installing the Android SDK command-line tools specifically to
       check this. CI job added (`.github/workflows/ci.yml`'s `android`
       job) to keep it compiling on every push.
+- [~] `ios/` — SwiftUI app (see B8 above). CI job added
+      (`.github/workflows/ci.yml`'s `ios` job, macOS runner) as the
+      only real verification available, since this sandbox has no
+      Xcode/Swift compiler to check it with directly.

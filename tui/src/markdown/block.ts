@@ -18,6 +18,7 @@
 // recognized — both documented simplifications.
 import { parseInline } from "./inline.js";
 import type { BlockNode, ListItem } from "./types.js";
+import { stripControlChars } from "../term/sanitize.js";
 
 interface Line {
   text: string;
@@ -43,7 +44,9 @@ const TASK_RE = /^\[([ xX])\]\s+(.*)$/;
 const QUOTE_RE = /^ {0,3}>\s?(.*)$/;
 const TABLE_SEP_RE = /^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$/;
 
+/** Parses markdown into blocks. C0/C1 control characters (except \n, \t) are stripped first, so node offsets index the sanitized source. */
 export function parseBlocks(source: string): BlockNode[] {
+  source = stripControlChars(source);
   const lines = splitLines(source);
   const blocks: BlockNode[] = [];
   let i = 0;

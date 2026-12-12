@@ -2,8 +2,10 @@ package interpreter
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -92,5 +94,29 @@ func TestRunRequiresWorkDir(t *testing.T) {
 	interp := &Interpreter{}
 	if _, err := interp.Run(context.Background(), "print(1)"); err == nil {
 		t.Error("expected error when WorkDir is empty")
+	}
+}
+
+func TestConcurrentRunsDoNotClobberEachOther(t *testing.T) {
+	requirePython(t)
+	interp := &Interpreter{WorkDir: t.TempDir()}
+	const n = 8
+	var wg sync.WaitGroup
+	errs := make(chan string, n)
+	for k := 0; k < n; k++ {
+		wg.Add(1)
+		go func(k int) {
+			defer wg.Done()
+			want := fmt.Sprintf("run-%d", k)
+			res, err := interp.Run(context.Background(), fmt.Sprintf("import time\ntime.sleep(0.2)\nprint(%q)", want))
+			if err != nil || strings.TrimSpace(res.Stdout) != want {
+				errs <- fmt.Sprintf("run %d: err=%v stdout=%q stderr=%q", k, err, res.Stdout, res.Stderr)
+			}
+		}(k)
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Error(e)
 	}
 }

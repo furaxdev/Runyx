@@ -16,27 +16,37 @@ import "regexp"
 type pattern struct {
 	label string
 	re    *regexp.Regexp
+	repl  string // replacement template; empty means "[redacted:<label>]"
 }
 
 var patterns = []pattern{
 	// GitHub tokens: ghp_/gho_/ghu_/ghs_/ghr_/github_pat_ prefixes are
 	// a hard signal — GitHub's own token format, not a heuristic.
-	{"github-token", regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{36,255}\b`)},
-	{"github-token", regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{22,255}\b`)},
+	{"github-token", regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{36,255}\b`), ""},
+	{"github-token", regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{22,255}\b`), ""},
 	// AWS access key id + secret key.
-	{"aws-access-key-id", regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`)},
-	{"aws-secret-key", regexp.MustCompile(`(?i)aws_secret_access_key\s*[:=]\s*['"]?([A-Za-z0-9/+=]{40})['"]?`)},
+	{"aws-access-key-id", regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`), ""},
+	{"aws-secret-key", regexp.MustCompile(`(?i)aws_secret_access_key\s*[:=]\s*['"]?([A-Za-z0-9/+=]{40})['"]?`), ""},
 	// Generic Bearer / Authorization header tokens.
-	{"bearer-token", regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9\-._~+/]{20,}=*`)},
-	// OpenAI-style secret keys.
-	{"api-key", regexp.MustCompile(`\bsk-[A-Za-z0-9]{20,}\b`)},
+	{"bearer-token", regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9\-._~+/]{20,}=*`), ""},
+	// OpenAI (sk-, sk-proj-) and Anthropic (sk-ant-api03-) keys.
+	{"api-key", regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`), ""},
+	{"huggingface-token", regexp.MustCompile(`\bhf_[A-Za-z0-9]{30,}`), ""},
+	{"google-api-key", regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}`), ""},
+	{"gitlab-token", regexp.MustCompile(`\bglpat-[A-Za-z0-9_-]{20,}`), ""},
 	// Slack tokens.
-	{"slack-token", regexp.MustCompile(`\bxox[baprs]-[A-Za-z0-9-]{10,}\b`)},
+	{"slack-token", regexp.MustCompile(`\bxox[baprs]-[A-Za-z0-9-]{10,}\b`), ""},
+	// Password in URL userinfo (postgres://user:pass@host); keeps the
+	// scheme, user and host readable.
+	{"url-credential", regexp.MustCompile(`\b([a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/@]+:)[^\s/@]+@`), "${1}[redacted:url-credential]@"},
 	// Generic "password/secret/token = ..." assignments in config-like
-	// text (env files, shell exports, YAML/TOML/JSON single-line).
-	{"credential", regexp.MustCompile(`(?i)\b(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[^\s'"]{8,}['"]?`)},
+	// text (env files, shell exports, YAML/TOML/JSON single-line),
+	// including prefixed names like OPENAI_API_KEY or "client_secret".
+	// The value may not start with "[" so an already-redacted value
+	// keeps its more specific label.
+	{"credential", regexp.MustCompile(`(?i)(\b[A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key)['"]?\s*[:=]\s*['"]?)[^\s'"\[][^\s'"]{7,}`), "${1}[redacted:credential]"},
 	// PEM private key blocks (the whole block, not just the header).
-	{"private-key", regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`)},
+	{"private-key", regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`), ""},
 }
 
 // Redact replaces every secret-shaped match in text with
@@ -47,7 +57,11 @@ func Redact(text string) (redacted string, found bool) {
 	for _, p := range patterns {
 		if p.re.MatchString(out) {
 			found = true
-			out = p.re.ReplaceAllString(out, "[redacted:"+p.label+"]")
+			repl := p.repl
+			if repl == "" {
+				repl = "[redacted:" + p.label + "]"
+			}
+			out = p.re.ReplaceAllString(out, repl)
 		}
 	}
 	return out, found

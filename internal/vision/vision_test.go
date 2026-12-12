@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -149,5 +150,23 @@ func TestPickForRAMPicksLargerWhenRoomy(t *testing.T) {
 	m := PickForRAM(100_000)
 	if m.Name != Recommended[0].Name {
 		t.Errorf("expected largest-first match %s, got %s", Recommended[0].Name, m.Name)
+	}
+}
+
+func TestBridgeCacheIsOwnerOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permissions only")
+	}
+	dir := t.TempDir()
+	cachePath := filepath.Join(dir, "cache.json")
+	os.WriteFile(cachePath, []byte("{}"), 0o644)
+	b := &Bridge{CachePath: cachePath, cache: map[string]Analysis{"x": {}}}
+	b.saveCache()
+	info, err := os.Stat(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("cache perm = %o, want 600", info.Mode().Perm())
 	}
 }

@@ -57,6 +57,9 @@ func (a *AgentExtras) handleExecute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *AgentExtras) handleUndo(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	if a.Agent == nil {
 		writeError(w, http.StatusServiceUnavailable, jsonErr("the shell agent is not configured (set agent_work_dir in config.toml to enable it)"))
 		return
@@ -67,13 +70,16 @@ func (a *AgentExtras) handleUndo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.Agent.Undo(r.Context(), req.SnapshotID); err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
 }
 
 func (a *AgentExtras) handleInterpreterRun(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	if a.Interpreter == nil {
 		writeError(w, http.StatusServiceUnavailable, jsonErr("the code interpreter is not configured (set interpreter_work_dir in config.toml to enable it)"))
 		return
@@ -95,6 +101,9 @@ func (a *AgentExtras) handleInterpreterRun(w http.ResponseWriter, r *http.Reques
 // TUI/web/paired-device UI to poll and show a human. Never includes
 // anything already resolved or expired.
 func (a *AgentExtras) handleListApprovals(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	if a.Approvals == nil {
 		writeError(w, http.StatusServiceUnavailable, jsonErr("no approval queue is configured"))
 		return
@@ -108,6 +117,9 @@ func (a *AgentExtras) handleListApprovals(w http.ResponseWriter, r *http.Request
 // request, so this handler just relays whatever approval.Queue decides
 // rather than second-guessing it.
 func (a *AgentExtras) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
+	if !requireLocal(w, r) {
+		return
+	}
 	if a.Approvals == nil {
 		writeError(w, http.StatusServiceUnavailable, jsonErr("no approval queue is configured"))
 		return

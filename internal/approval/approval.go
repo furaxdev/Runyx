@@ -19,7 +19,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 )
@@ -92,9 +94,19 @@ func HashOf(kind, detail string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// MaxPending caps how many requests may wait at once; Submit refuses
+// (denies) beyond it so a flood can't bury a request in the UI.
+const MaxPending = 20
+
+// ErrQueueFull is returned by Submit when MaxPending requests already wait.
+var ErrQueueFull = errors.New("too many pending approval requests")
+
 type pendingEntry struct {
 	req      Request
 	resultCh chan Decision
+	// done is set under Queue.mu once the entry is decided (by Resolve
+	// or by Submit giving up), so the two can never both win.
+	done bool
 }
 
 // Queue holds pending approval requests and blocks submitters until a
@@ -140,8 +152,13 @@ func (q *Queue) setClock(f func() time.Time) {
 // or expired wait is reported as denied: this package never resolves
 // "nobody answered" as an allow.
 func (q *Queue) Submit(ctx context.Context, req Request) (Decision, error) {
+	denied := Decision{Allow: false, Scope: ScopeDenied}
 	entry := &pendingEntry{req: req, resultCh: make(chan Decision, 1)}
 	q.mu.Lock()
+	if len(q.pending) >= MaxPending {
+		q.mu.Unlock()
+		return denied, ErrQueueFull
+	}
 	q.pending[req.ID] = entry
 	q.mu.Unlock()
 	defer func() {
@@ -150,9 +167,22 @@ func (q *Queue) Submit(ctx context.Context, req Request) (Decision, error) {
 		q.mu.Unlock()
 	}()
 
+	// giveUp marks the entry decided unless Resolve already did, in which
+	// case that decision (already in resultCh) is the one that counts.
+	giveUp := func(err error) (Decision, error) {
+		q.mu.Lock()
+		resolved := entry.done
+		entry.done = true
+		q.mu.Unlock()
+		if resolved {
+			return <-entry.resultCh, nil
+		}
+		return denied, err
+	}
+
 	timeout := req.ExpiresAt.Sub(q.clock())
 	if timeout <= 0 {
-		return Decision{Allow: false, Scope: ScopeDenied}, fmt.Errorf("approval request %q already expired", req.ID)
+		return giveUp(fmt.Errorf("approval request %q already expired", req.ID))
 	}
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -161,9 +191,9 @@ func (q *Queue) Submit(ctx context.Context, req Request) (Decision, error) {
 	case d := <-entry.resultCh:
 		return d, nil
 	case <-timer.C:
-		return Decision{Allow: false, Scope: ScopeDenied}, fmt.Errorf("approval request %q expired after %s with no decision", req.ID, DefaultTTL)
+		return giveUp(fmt.Errorf("approval request %q expired after %s with no decision", req.ID, DefaultTTL))
 	case <-ctx.Done():
-		return Decision{Allow: false, Scope: ScopeDenied}, ctx.Err()
+		return giveUp(ctx.Err())
 	}
 }
 
@@ -177,11 +207,17 @@ func (q *Queue) List() []Request {
 	now := q.clockLocked()
 	out := make([]Request, 0, len(q.pending))
 	for _, e := range q.pending {
-		if now.After(e.req.ExpiresAt) {
+		if e.done || now.After(e.req.ExpiresAt) {
 			continue
 		}
 		out = append(out, e.req)
 	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.Before(out[j].CreatedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
 	return out
 }
 
@@ -190,23 +226,23 @@ func (q *Queue) List() []Request {
 // current content all return an error and never deliver an allow.
 func (q *Queue) Resolve(id, hash string, decision Decision) error {
 	q.mu.Lock()
+	defer q.mu.Unlock()
 	entry, ok := q.pending[id]
-	q.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("no pending approval request with id %q (already resolved, expired, or never existed)", id)
 	}
-	if q.clock().After(entry.req.ExpiresAt) {
+	if entry.done {
+		return fmt.Errorf("approval request %q was already resolved", id)
+	}
+	if q.clockLocked().After(entry.req.ExpiresAt) {
 		return fmt.Errorf("approval request %q has expired", id)
 	}
 	if hash != entry.req.Hash {
 		return fmt.Errorf("approval request %q: hash mismatch (the request's content changed since it was shown)", id)
 	}
-	select {
-	case entry.resultCh <- decision:
-		return nil
-	default:
-		return fmt.Errorf("approval request %q was already resolved", id)
-	}
+	entry.done = true
+	entry.resultCh <- decision
+	return nil
 }
 
 func randomID() string {

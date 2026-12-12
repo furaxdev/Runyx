@@ -12,11 +12,15 @@
   import Pairing from "./lib/Pairing.svelte";
   import Settings from "./lib/Settings.svelte";
   import Agent from "./lib/Agent.svelte";
+  import CodeView from "./lib/code/CodeView.svelte";
   import SearchMessages from "./lib/SearchMessages.svelte";
   import ShortcutsHelp from "./lib/ShortcutsHelp.svelte";
   import EasterEggToast from "./lib/EasterEggToast.svelte";
+  import ApprovalBanner from "./lib/ApprovalBanner.svelte";
+  import DesktopSessionIndicator from "./lib/DesktopSessionIndicator.svelte";
+  import AdminNotice from "./lib/AdminNotice.svelte";
 
-  type View = "home" | "chat" | "models" | "pairing" | "settings" | "agent";
+  type View = "home" | "chat" | "models" | "pairing" | "settings" | "agent" | "code";
   let view: View = "home";
 
   let lang: Lang = detectLang();
@@ -128,7 +132,22 @@
     await refreshConversations();
   }
 
-  function onTab(v: "home" | "models" | "agent") {
+  async function deleteConversation(id: string) {
+    try {
+      await api.deleteConversation(id);
+    } catch (err) {
+      alert(`Delete failed: ${err}`);
+      return;
+    }
+    if (activeId === id) {
+      activeId = null;
+      messages = [];
+      view = "home";
+    }
+    await refreshConversations();
+  }
+
+  function onTab(v: "home" | "models" | "agent" | "code") {
     view = v;
     if (v === "home" && activeId) view = "chat";
   }
@@ -210,6 +229,7 @@
   $: commands = [
     { label: t(lang, "newChat"), run: newConversation },
     { label: "Search messages", run: () => openOverlay("search") },
+    { label: "Runyx Code", run: () => onTab("code") },
     { label: "Keyboard shortcuts", run: () => openOverlay("shortcuts") },
     { label: `${t(lang, "theme")}: ${t(lang, "light")}`, run: () => setTheme("light") },
     { label: `${t(lang, "theme")}: ${t(lang, "dark")}`, run: () => setTheme("dark") },
@@ -246,6 +266,7 @@
     onTogglePin={togglePin}
     onOpenDownloads={() => (view = "models")}
     onRename={renameConversation}
+    onDelete={deleteConversation}
     {reduceMotion}
   />
 
@@ -292,6 +313,10 @@
       <div class="view-fade" in:fade={{ duration: viewFadeDuration }}>
         <Agent onPairDevice={() => (view = "pairing")} />
       </div>
+    {:else if view === "code"}
+      <div class="view-fade code-view" in:fade={{ duration: viewFadeDuration }}>
+        <CodeView {installedModels} model={currentModel} />
+      </div>
     {/if}
   </main>
 </div>
@@ -300,6 +325,9 @@
 <SearchMessages bind:open={searchOpen} {conversations} onJump={onSearchJump} {reduceMotion} />
 <ShortcutsHelp bind:open={shortcutsOpen} {reduceMotion} />
 <EasterEggToast message={eggMessage} {reduceMotion} />
+<ApprovalBanner {reduceMotion} />
+<DesktopSessionIndicator />
+<AdminNotice />
 
 <style>
   .app {

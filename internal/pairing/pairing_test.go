@@ -11,7 +11,7 @@ import (
 )
 
 func TestInfoURLRoundTrips(t *testing.T) {
-	info := Info{Host: "192.168.1.50", Port: 11535, Token: "runyx_abc123"}
+	info := Info{Host: "192.168.1.50", Port: 11535, Code: "pc_abc123", Fingerprint: "ab12"}
 	url := info.URL()
 	if !strings.HasPrefix(url, "runyx://pair?d=") {
 		t.Fatalf("URL = %q, unexpected prefix", url)
@@ -21,14 +21,14 @@ func TestInfoURLRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	want := "192.168.1.50:11535:runyx_abc123"
+	want := "192.168.1.50:11535:pc_abc123:ab12"
 	if string(decoded) != want {
 		t.Errorf("decoded = %q, want %q", decoded, want)
 	}
 }
 
 func TestQRCodePNGProducesValidPNG(t *testing.T) {
-	info := Info{Host: "10.0.0.5", Port: 11535, Token: "tok"}
+	info := Info{Host: "10.0.0.5", Port: 11535, Code: "pc_tok", Fingerprint: "ab12"}
 	png, err := info.QRCodePNG(256)
 	if err != nil {
 		t.Fatalf("QRCodePNG: %v", err)
@@ -39,7 +39,7 @@ func TestQRCodePNGProducesValidPNG(t *testing.T) {
 }
 
 func TestQRCodeModulesEncodesTheSameURLAsThePNG(t *testing.T) {
-	info := Info{Host: "10.0.0.5", Port: 11535, Token: "tok"}
+	info := Info{Host: "10.0.0.5", Port: 11535, Code: "pc_tok", Fingerprint: "ab12"}
 	modules, err := info.QRCodeModules()
 	if err != nil {
 		t.Fatalf("QRCodeModules: %v", err)

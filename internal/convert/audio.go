@@ -28,7 +28,7 @@ func AudioToText(ctx context.Context, tr *voice.Transcriber, path string) (Resul
 	if t.Language != "" {
 		warnings = append(warnings, fmt.Sprintf("detected language: %s", t.Language))
 	}
-	return Result{FileName: name, Kind: "audio", Text: t.Text, Warnings: warnings}, nil
+	return capResult(Result{FileName: name, Kind: "audio", Text: t.Text, Warnings: warnings}), nil
 }
 
 // VideoToText extracts the audio track and transcribes it (video
