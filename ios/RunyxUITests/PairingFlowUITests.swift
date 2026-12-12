@@ -80,8 +80,17 @@ final class PairingFlowUITests: XCTestCase {
         // "Nouveau chat" so the screenshot below shows the chat screen.
         let drawerButton = app.buttons["drawer-button"]
         XCTAssertTrue(drawerButton.waitForExistence(timeout: 5), "expected the drawer (hamburger) button on the chat screen")
-        drawerButton.tap()
-        XCTAssertTrue(app.buttons["Routines"].waitForExistence(timeout: 5), "expected the drawer to list Routines")
+        // On a slow runner the first tap right after pairing can land
+        // while the chat screen is still settling and be dropped (one
+        // CI run: the tap was synthesized, the drawer never opened, and
+        // the hierarchy still showed the chat screen). Tap again, up to
+        // three times, before calling it a failure.
+        var drawerOpened = false
+        for _ in 0..<3 where !drawerOpened {
+            drawerButton.tap()
+            drawerOpened = app.buttons["Routines"].waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(drawerOpened, "expected the drawer to list Routines")
         XCTAssertTrue(app.buttons["Contrôle du PC"].exists, "expected the drawer to list Desktop Control")
         app.buttons["Nouveau chat"].tap()
         XCTAssertTrue(composer.waitForExistence(timeout: 5), "expected to be back on the chat screen after closing the drawer")
