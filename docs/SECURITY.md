@@ -237,7 +237,9 @@ applies the fixed refusals and the read-only list and asks for the rest.
 - Opt-in: until the account is turned on (Settings, PC only, or
   `[cloud] enabled = true`) the daemon makes no request to the cloud at
   all; local use needs no account.
-- Sign-in is a Supabase e-mail code. The session (access and refresh
+- Sign-in is a Supabase e-mail link; its landing page (`/connexion`,
+  strict CSP, no network access, clears the URL fragment) shows a one-time
+  code that is pasted into Runyx on the PC. The session (access and refresh
   tokens) lives in `account.json`, mode 0600, never sent to phones.
 - Signing in, signing out and checkout are PC-only (`requireLocal`);
   paired phones can only read the status and the plans.

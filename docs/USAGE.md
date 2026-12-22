@@ -375,7 +375,7 @@ supabase_url = "https://<project>.supabase.co"
 supabase_anon_key = "<public anon key>"
 ```
 
-Then the same section signs in by e-mail code and offers the plans.
+Then the same section signs in by e-mail link (paste the code its page shows) and offers the plans.
 Signing in, signing out, subscribing and turning the account on or off
 are PC-only; phones (drawer > Runyx Pro on iOS) can read the plan.
 The daemon keeps the session in `account.json` (mode 0600), re-checks
@@ -389,9 +389,15 @@ the entitlements every 6 hours and trusts its cache for 72 hours.
   `subscriptions` and `keepalive`, row-level security) and
   `0002_api_functions.sql` (the two write functions), then store the
   SHA-256 of `RUNYX_DB_SECRET` in `private.api_secret` (see the file).
-- Supabase Auth > Email templates > Magic Link: the body must show the
-  code, `{{ .Token }}`, since Runyx signs in with the code, not a link:
-  paste `cloud/supabase/email/magic_link.html` (subject in its header).
+- Supabase Auth: Site URL `https://tryrunyx.vercel.app` and the redirect
+  `https://tryrunyx.vercel.app/connexion` in the allow-list. Free
+  projects cannot change the e-mail templates (that needs a custom SMTP
+  or a paid plan), so sign-in uses the default link: the e-mail link
+  lands on `/connexion` (`connexion.html`, which shows a one-time
+  `rx-...` code and talks to nobody), and the code is pasted in
+  Settings > Runyx Pro. With a custom SMTP, `cloud/supabase/email/magic_link.html`
+  (Magic Link and Confirm sign up templates) sends a 6-digit code
+  instead; the daemon accepts both.
 - Vercel (the repo root, which also serves the site) runs `api/*`.
   Environment variables:
   - `SUPABASE_URL`, `SUPABASE_ANON_KEY` (public), `RUNYX_DB_SECRET`

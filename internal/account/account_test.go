@@ -31,6 +31,9 @@ func newFakeCloud(t *testing.T) *fakeCloud {
 			if r.Header.Get("apikey") != "anon" {
 				w.WriteHeader(401)
 			}
+			if r.URL.Query().Get("redirect_to") != f.srv.URL+"/connexion" {
+				w.WriteHeader(400)
+			}
 		case "/auth/v1/verify":
 			var b map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&b)
@@ -212,5 +215,27 @@ func TestOptInFromSettings(t *testing.T) {
 	empty, _ := Open(Config{}, t.TempDir())
 	if err := empty.SetEnabled(context.Background(), true); err != ErrDisabled {
 		t.Fatalf("enable without endpoints = %v, want ErrDisabled", err)
+	}
+}
+
+func TestSignInWithLinkCode(t *testing.T) {
+	f := newFakeCloud(t)
+	m, _ := open(t, f, true)
+	ctx := context.Background()
+	if err := m.SendCode(ctx, "me@example.com"); err != nil {
+		t.Fatalf("SendCode must ask for the /connexion redirect: %v", err)
+	}
+	if _, err := m.Verify(ctx, "", "r-without-prefix"); err == nil {
+		t.Fatal("a code with no rx- prefix and not 6 digits must be refused")
+	}
+	if _, err := m.Verify(ctx, "", LinkPrefix); err == nil {
+		t.Fatal("an empty link code must be refused")
+	}
+	st, err := m.Verify(ctx, "", LinkPrefix+"abcdefghijkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.SignedIn || st.Email != "me@example.com" || st.Plan != "pro" {
+		t.Fatalf("status after link sign-in = %+v", st)
 	}
 }

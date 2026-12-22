@@ -450,7 +450,7 @@ verify on real hardware.
 
 ## Runyx Pro (optional subscription)
 
-- [x] Foundations: optional account (e-mail code), plans (free / Pro /
+- [x] Foundations: optional account (e-mail link + one-time code), plans (free / Pro /
       Max, placeholder prices), entitlement checks in the daemon
       (`internal/account`), « Runyx Pro » screens on web and iOS,
       Vercel API + Supabase schema (`cloud/`, `api/`), Stripe and

@@ -40,7 +40,7 @@
     run(async () => {
       await accountApi.sendCode(email.trim());
       codeSent = true;
-      notice = `Code envoyé à ${email.trim()}.`;
+      notice = `Lien envoyé à ${email.trim()}. Ouvre-le : la page affiche un code à coller ici.`;
     });
   const verify = () =>
     run(async () => {
@@ -82,11 +82,11 @@
   {:else if status && !status.signed_in}
     <div class="row">
       <input type="email" placeholder="ton@email.fr" bind:value={email} disabled={busy} aria-label="Adresse e-mail" />
-      <button on:click={sendCode} disabled={busy || !email.includes("@")}>{codeSent ? "Renvoyer" : "Recevoir un code"}</button>
+      <button on:click={sendCode} disabled={busy || !email.includes("@")}>{codeSent ? "Renvoyer" : "Recevoir un lien"}</button>
     </div>
     {#if codeSent}
       <div class="row">
-        <input inputmode="numeric" autocomplete="one-time-code" placeholder="Code reçu" bind:value={code} disabled={busy} aria-label="Code reçu par e-mail" />
+        <input inputmode="numeric" autocomplete="one-time-code" placeholder="Code de la page (rx-…)" bind:value={code} disabled={busy} aria-label="Code affiché par la page du lien reçu par e-mail" />
         <button on:click={verify} disabled={busy || code.trim().length < 6}>Se connecter</button>
       </div>
     {/if}

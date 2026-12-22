@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/mail"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -321,8 +322,16 @@ func (m *Manager) SendCode(ctx context.Context, email string) error {
 	if err != nil || addr.Address != strings.TrimSpace(email) {
 		return errors.New("invalid email address")
 	}
-	return m.do(ctx, http.MethodPost, m.cfg.SupabaseURL+"/auth/v1/otp", m.authHeaders(), map[string]any{"email": addr.Address, "create_user": true}, nil)
+	// The e-mail carries a sign-in link (the default Supabase template, which
+	// free projects cannot change); it lands on the site's /connexion page,
+	// which shows the LinkPrefix code to paste back into Runyx.
+	redirect := url.QueryEscape(strings.TrimRight(m.cfg.APIURL, "/") + "/connexion")
+	return m.do(ctx, http.MethodPost, m.cfg.SupabaseURL+"/auth/v1/otp?redirect_to="+redirect, m.authHeaders(), map[string]any{"email": addr.Address, "create_user": true}, nil)
 }
+
+// LinkPrefix starts the code the /connexion page shows after the e-mail
+// link is opened; the rest is the session's refresh token.
+const LinkPrefix = "rx-"
 
 type tokenAnswer struct {
 	AccessToken  string `json:"access_token"`
@@ -356,12 +365,21 @@ func (m *Manager) Verify(ctx context.Context, email, code string) (Status, error
 		return Status{}, ErrDisabled
 	}
 	code = strings.TrimSpace(code)
-	if len(code) < 6 || len(code) > 10 {
-		return Status{}, errors.New("invalid code")
-	}
 	var t tokenAnswer
-	if err := m.do(ctx, http.MethodPost, m.cfg.SupabaseURL+"/auth/v1/verify", m.authHeaders(), map[string]any{"type": "email", "email": strings.TrimSpace(email), "token": code}, &t); err != nil {
-		return Status{}, err
+	switch {
+	case strings.HasPrefix(code, LinkPrefix) && len(code) > len(LinkPrefix) && len(code) <= 512:
+		// The code from the e-mail link's page: trade its refresh token for a session.
+		rt := strings.TrimPrefix(code, LinkPrefix)
+		if err := m.do(ctx, http.MethodPost, m.cfg.SupabaseURL+"/auth/v1/token?grant_type=refresh_token", m.authHeaders(), map[string]string{"refresh_token": rt}, &t); err != nil {
+			return Status{}, err
+		}
+	case len(code) >= 6 && len(code) <= 10:
+		// A 6-digit e-mail code (when the project sends codes instead of links).
+		if err := m.do(ctx, http.MethodPost, m.cfg.SupabaseURL+"/auth/v1/verify", m.authHeaders(), map[string]any{"type": "email", "email": strings.TrimSpace(email), "token": code}, &t); err != nil {
+			return Status{}, err
+		}
+	default:
+		return Status{}, errors.New("invalid code")
 	}
 	if t.AccessToken == "" || t.RefreshToken == "" {
 		return Status{}, errors.New("sign-in did not return a session")
