@@ -63,8 +63,27 @@ async function setPrefs(page, theme, reduceMotion) {
   );
 }
 
+// The demo's browser tab is not the admin tab (it never saw this boot's
+// admin secret), so the app shows its "no admin rights" banner, a fixed
+// box at the bottom of the page that covers the composer's buttons and
+// blocks clicks. Close it; it appears a moment after load, once the
+// admin check answered, so wait for it briefly and carry on if it never
+// shows.
+async function dismissAdminNotice(page) {
+  await page
+    .locator('.notice button[aria-label="Fermer"]')
+    .click({ timeout: 3000 })
+    .catch(() => {});
+}
+
+async function reload(page) {
+  await page.reload({ waitUntil: "load" });
+  await dismissAdminNotice(page);
+}
+
 async function gotoReady(page) {
   await page.goto(DEMO_URL, { waitUntil: "load" });
+  await dismissAdminNotice(page);
   await killAnimations(page);
   // Not `nav`: the sidebar is deliberately display:none below 760px
   // (phone width), so waiting for it to be *visible* would never
@@ -116,7 +135,7 @@ async function runThemePass(browser, theme) {
 
   await gotoReady(page);
   await setPrefs(page, theme, true);
-  await page.reload({ waitUntil: "load" });
+  await reload(page);
   await killAnimations(page);
   await page.waitForTimeout(300);
 
@@ -190,7 +209,7 @@ async function runPhonePass(browser) {
   const page = await context.newPage();
   await gotoReady(page);
   await setPrefs(page, "light", true);
-  await page.reload({ waitUntil: "load" });
+  await reload(page);
   await killAnimations(page);
   await page.waitForTimeout(300);
 
@@ -216,7 +235,7 @@ async function recordVideo(browser) {
   const page = await context.newPage();
   await gotoReady(page);
   await setPrefs(page, "light", true);
-  await page.reload({ waitUntil: "load" });
+  await reload(page);
   await killAnimations(page);
   await newChat(page);
   await page.waitForTimeout(500);
