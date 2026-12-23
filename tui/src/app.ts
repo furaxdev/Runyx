@@ -16,8 +16,9 @@ import { runModelsScreen } from "./screens/models.js";
 import { runPermissionsScreen } from "./screens/permissions.js";
 import { runApprovalsScreen } from "./screens/approvals.js";
 import { runPairingScreen } from "./screens/pairing.js";
+import { runCodeScreen } from "./screens/code.js";
 
-type ScreenName = "chat" | "dashboard" | "models" | "permissions" | "approvals" | "pairing";
+type ScreenName = "chat" | "code" | "dashboard" | "models" | "permissions" | "approvals" | "pairing";
 
 interface PaletteCommand {
   id: ScreenName;
@@ -26,6 +27,7 @@ interface PaletteCommand {
 
 export const COMMANDS: PaletteCommand[] = [
   { id: "chat", label: "Chat" },
+  { id: "code", label: "Code" },
   { id: "dashboard", label: "Dashboard" },
   { id: "models", label: "Models" },
   { id: "permissions", label: "Permissions" },
@@ -137,6 +139,8 @@ export async function runApp(terminal: Terminal, client: RunyxClient, opts: AppO
     if (current === "chat") {
       await runChatScreen(terminal, client, { model: opts.model });
       if (quitting) break;
+    } else if (current === "code") {
+      await runCodeScreen(terminal, client, { model: opts.model });
     } else if (current === "dashboard") {
       await runDashboardScreen(terminal, client);
     } else if (current === "models") {

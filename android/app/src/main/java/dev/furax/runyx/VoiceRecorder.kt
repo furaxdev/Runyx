@@ -6,7 +6,6 @@ import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
@@ -43,11 +42,10 @@ class VoiceRecorder(private val context: Context) {
         val file = outputFile ?: throw IllegalStateException("no recording in progress")
 
         val boundary = "RunyxBoundary${UUID.randomUUID()}"
-        val conn = URL("${host.baseUrl}/api/runyx/voice/transcribe").openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
+        val conn = RunyxClient(host).openConnection(URL("${host.baseUrl}/api/runyx/voice/transcribe"), "POST")
         conn.doOutput = true
+        conn.readTimeout = 0 // transcription can be slow; no read timeout, as before
         conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-        if (host.token.isNotEmpty()) conn.setRequestProperty("Authorization", "Bearer ${host.token}")
 
         conn.outputStream.use { out ->
             out.write("--$boundary\r\n".toByteArray())

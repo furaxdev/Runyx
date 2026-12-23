@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 )
@@ -57,8 +58,8 @@ func ListGGUFFiles(ctx context.Context, client *http.Client, repo string) ([]str
 	if client == nil {
 		client = http.DefaultClient
 	}
-	url := fmt.Sprintf("%s/api/models/%s", HFAPIBase, repo)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	u := fmt.Sprintf("%s/api/models/%s", HFAPIBase, escapePath(repo))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +88,15 @@ func ListGGUFFiles(ctx context.Context, client *http.Client, repo string) ([]str
 
 // FileURL builds the direct download URL for a file within a repo.
 func FileURL(repo, file string) string {
-	return fmt.Sprintf("%s/%s/resolve/main/%s", HFAPIBase, repo, file)
+	return fmt.Sprintf("%s/%s/resolve/main/%s", HFAPIBase, escapePath(repo), escapePath(file))
+}
+
+func escapePath(p string) string {
+	segs := strings.Split(p, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	return strings.Join(segs, "/")
 }
 
 func urlEscape(s string) string {

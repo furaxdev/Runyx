@@ -147,6 +147,11 @@ func (e *RegistryExtras) handlePull(w http.ResponseWriter, r *http.Request) {
 		}
 		name = repo + ":" + file
 	}
+	dest, err := e.Server.Store.DestPath(repo, file)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -160,9 +165,7 @@ func (e *RegistryExtras) handlePull(w http.ResponseWriter, r *http.Request) {
 	}
 
 	url := downloader.FileURL(repo, file)
-	dest := e.Server.Store.DestPath(repo, file)
-
-	err := downloader.Download(r.Context(), nil, url, dest, downloader.Options{
+	err = downloader.Download(r.Context(), nil, url, dest, downloader.Options{
 		Concurrency: 4,
 		OnProgress: func(p downloader.Progress) {
 			send(map[string]any{"downloaded": p.Downloaded, "total": p.Total, "done": false})

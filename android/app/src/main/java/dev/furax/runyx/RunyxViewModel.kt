@@ -20,6 +20,7 @@ data class UiMessage(val role: String, val content: String)
 class RunyxViewModel : ViewModel() {
     var paired by mutableStateOf<PairedHost?>(null)
     var pairingError by mutableStateOf<String?>(null)
+    var isPairing by mutableStateOf(false)
 
     var messages by mutableStateOf(listOf<UiMessage>())
     var liveReply by mutableStateOf("")
@@ -36,18 +37,38 @@ class RunyxViewModel : ViewModel() {
     fun init(store: PairingStore) {
         this.store = store
         paired = store.load()
+        if (store.discardedLegacyPairing) {
+            pairingError = "Runyx utilise désormais une connexion chiffrée : appairez à nouveau ce téléphone."
+        }
         paired?.let { loadModels(it) }
     }
 
     fun pairWithCode(rawCode: String) {
+        if (isPairing) return
         pairingError = null
-        try {
-            val host = parsePairingUrl(rawCode)
-            store.save(host)
-            paired = host
-            loadModels(host)
+        val request = try {
+            parsePairingUrl(rawCode.trim())
         } catch (e: InvalidPairingCodeException) {
             pairingError = e.message
+            return
+        }
+        isPairing = true
+        viewModelScope.launch {
+            try {
+                val host = RunyxClient.exchangePairingCode(request)
+                store.save(host)
+                paired = host
+                loadModels(host)
+            } catch (e: InvalidPairingCodeException) {
+                pairingError = e.message
+            } catch (e: javax.net.ssl.SSLException) {
+                pairingError = "Le certificat du PC ne correspond pas au QR code : appairage annulé."
+            } catch (e: Exception) {
+                // Generic message: exception text could include server-controlled data.
+                pairingError = "Impossible de joindre le PC. Vérifiez que Runyx tourne et que vous êtes sur le même réseau."
+            } finally {
+                isPairing = false
+            }
         }
     }
 
@@ -59,7 +80,7 @@ class RunyxViewModel : ViewModel() {
 
     private fun loadModels(host: PairedHost) = viewModelScope.launch {
         try {
-            val client = RunyxClient(host.baseUrl, host.token)
+            val client = RunyxClient(host)
             availableModels = client.models()
             if (selectedModel == null) selectedModel = availableModels.firstOrNull()
         } catch (e: Exception) {
@@ -81,7 +102,7 @@ class RunyxViewModel : ViewModel() {
 
         viewModelScope.launch {
             try {
-                val client = RunyxClient(host.baseUrl, host.token)
+                val client = RunyxClient(host)
                 val history = messages.map { RunyxClient.ChatMessage(it.role, it.content) }
                 client.streamChat(model, history) { delta ->
                     liveReply += delta

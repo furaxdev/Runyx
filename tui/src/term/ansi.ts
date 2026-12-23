@@ -2,6 +2,7 @@
 // strings (no terminal state here) so the renderer can unit-test
 // sequence generation without a real TTY.
 import { type ColorLevel, type RGB, rgbTo16, rgbTo256 } from "./color.js";
+import { safeHyperlinkUrl } from "./sanitize.js";
 
 export const ESC = "\x1b";
 export const CSI = `${ESC}[`;
@@ -85,10 +86,12 @@ function bgCodes(rgb: RGB, level: ColorLevel): number[] {
   return [rgbTo16(rgb, true)];
 }
 
-/** OSC 8 hyperlink start/end wrapper. */
+/** OSC 8 hyperlink start/end wrapper. `start` is "" unless `url` is a safe http(s) URL (the text then renders unlinked). */
 export function hyperlink(url: string, id: string): { start: string; end: string } {
+  const safeUrl = safeHyperlinkUrl(url);
+  const safeId = id.replace(/[^A-Za-z0-9_.-]/g, "");
   return {
-    start: `${OSC}8;id=${id};${url}${ST}`,
+    start: safeUrl ? `${OSC}8;id=${safeId};${safeUrl}${ST}` : "",
     end: `${OSC}8;;${ST}`,
   };
 }

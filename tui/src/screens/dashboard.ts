@@ -38,6 +38,7 @@ export async function runDashboardScreen(terminal: Terminal, client: RunyxClient
     const inner = drawBox(screen, full, { title: "Dashboard", borderFg: theme.border, fg: theme.accent });
     const body = insetRect(inner, 0);
 
+
     if (error) {
       drawLine(screen, body, body.row, `error: ${error}`, { fg: theme.danger });
       return;

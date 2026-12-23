@@ -8,6 +8,7 @@
 import type {
   ApprovalRequest,
   ChatMessageIn,
+  CodeSession,
   Conversation,
   DashboardStats,
   Message,
@@ -31,6 +32,27 @@ async function asJSON<T>(res: Response): Promise<T> {
   }
   return (await res.json()) as T;
 }
+
+// The admin secret `runyx tui` hands us (see cmd/runyx/cmd_open.go)
+// proves we're the human at this PC; it's only ever sent to a loopback
+// daemon, never to a remote host.
+const ADMIN_TOKEN = typeof process !== "undefined" ? (process.env.RUNYX_ADMIN_TOKEN ?? "") : "";
+
+export function withAdmin(url: string, init: RequestInit = {}): RequestInit {
+  if (!ADMIN_TOKEN) return init;
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return init;
+  }
+  if (host !== "127.0.0.1" && host !== "localhost" && host !== "[::1]" && host !== "::1") return init;
+  const headers = new Headers(init.headers);
+  headers.set("X-Runyx-Admin", ADMIN_TOKEN);
+  return { ...init, headers };
+}
+
+const fetch = (url: string, init?: RequestInit) => globalThis.fetch(url, withAdmin(url, init));
 
 export class RunyxClient {
   constructor(private baseUrl: string) {}
@@ -177,6 +199,57 @@ export class RunyxClient {
       body: JSON.stringify({ Hash: hash, Allow: allow }),
     });
     if (!res.ok) throw new ApiError(res.status, await res.text().catch(() => `HTTP ${res.status}`));
+  }
+
+  // --- Runyx Code (internal/codesession) ---
+
+  private async codePost(path: string, body: unknown): Promise<Response> {
+    const res = await fetch(this.url(`/api/runyx/code${path}`), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new ApiError(res.status, await res.text().catch(() => `HTTP ${res.status}`));
+    return res;
+  }
+
+  async codeStatus(): Promise<{ enabled: boolean; projects: string[] }> {
+    return asJSON(await fetch(this.url("/api/runyx/code/status")));
+  }
+
+  async codeSessions(): Promise<CodeSession[]> {
+    return asJSON(await fetch(this.url("/api/runyx/code/sessions")));
+  }
+
+  async codeCreate(project: string, model: string, prompt: string): Promise<CodeSession> {
+    return (await this.codePost("/sessions", { project, model, prompt })).json() as Promise<CodeSession>;
+  }
+
+  /** With knownVersion, the daemon waits (up to ~25 s) until the session changes. */
+  async codeSession(id: string, knownVersion?: number, signal?: AbortSignal): Promise<CodeSession> {
+    const q = knownVersion !== undefined ? `?wait=1&version=${knownVersion}` : "";
+    return asJSON(await fetch(this.url(`/api/runyx/code/sessions/${encodeURIComponent(id)}${q}`), { signal: signal ?? null }));
+  }
+
+  async codeSend(id: string, text: string): Promise<void> {
+    await this.codePost(`/sessions/${encodeURIComponent(id)}/messages`, { text });
+  }
+
+  async codeStop(id: string): Promise<void> {
+    await this.codePost(`/sessions/${encodeURIComponent(id)}/stop`, {});
+  }
+
+  async codePin(id: string, pinned: boolean): Promise<void> {
+    await this.codePost(`/sessions/${encodeURIComponent(id)}/pin`, { pinned });
+  }
+
+  async codeDelete(id: string): Promise<void> {
+    const res = await fetch(this.url(`/api/runyx/code/sessions/${encodeURIComponent(id)}`), { method: "DELETE" });
+    if (!res.ok) throw new ApiError(res.status, await res.text().catch(() => `HTTP ${res.status}`));
+  }
+
+  async codeDecide(id: string, approvalId: string, allow: boolean): Promise<void> {
+    await this.codePost(`/sessions/${encodeURIComponent(id)}/approvals/${encodeURIComponent(approvalId)}`, { allow });
   }
 
   // --- streaming chat (OpenAI-compatible proxy) ---

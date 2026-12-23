@@ -36,6 +36,7 @@ func cmdServe(args []string) error {
 	defer stop()
 
 	fmt.Printf("runyx daemon listening on http://%s (Ollama API at /api, OpenAI API at /v1)\n", cfg.ListenAddr)
+	fmt.Println("To answer approvals, pair devices or change permissions from this PC, open the UI with `runyx open`.")
 	return d.Serve(ctx)
 }
 

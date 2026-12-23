@@ -42,6 +42,7 @@ export {
   Clock,
   ArrowDown,
   Keyboard,
+  Hand,
 } from "lucide-svelte";
 
 import type { ComponentType } from "svelte";

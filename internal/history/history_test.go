@@ -143,3 +143,64 @@ func TestRename(t *testing.T) {
 		t.Errorf("ListConversations: %+v, err=%v", convos, err)
 	}
 }
+
+func TestDeleteConversationRemovesMessagesAndSearchEntries(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer s.Close()
+
+	const secret = "zebracorn7781"
+	gone, _ := s.NewConversation("doomed", "m", "")
+	kept, _ := s.NewConversation("kept", "m", "")
+	first, err := s.AddMessage(gone.ID, "", "main", "user", "my token is "+secret)
+	if err != nil {
+		t.Fatalf("AddMessage: %v", err)
+	}
+	if err := s.Fork(gone.ID, first.ID, "alt", "edited "+secret); err != nil {
+		t.Fatalf("Fork: %v", err)
+	}
+	if _, err := s.AddMessage(kept.ID, "", "main", "user", "unrelated words"); err != nil {
+		t.Fatalf("AddMessage: %v", err)
+	}
+	if hits, _ := s.Search(secret, 10); len(hits) == 0 {
+		t.Fatal("expected the secret to be searchable before delete")
+	}
+
+	if err := s.DeleteConversation(gone.ID); err != nil {
+		t.Fatalf("DeleteConversation: %v", err)
+	}
+
+	if hits, err := s.Search(secret, 10); err != nil || len(hits) != 0 {
+		t.Errorf("Search after delete = %v, %v; want no hits", hits, err)
+	}
+	var ftsHits, msgs int
+	s.db.QueryRow(`SELECT count(*) FROM messages_fts WHERE messages_fts MATCH ?`, secret).Scan(&ftsHits)
+	s.db.QueryRow(`SELECT count(*) FROM messages WHERE conversation_id = ?`, gone.ID).Scan(&msgs)
+	if ftsHits != 0 || msgs != 0 {
+		t.Errorf("after delete: fts hits = %d, messages = %d; want 0, 0", ftsHits, msgs)
+	}
+	if _, err := s.db.Exec(`INSERT INTO messages_fts(messages_fts) VALUES('integrity-check')`); err != nil {
+		t.Errorf("FTS integrity-check failed: %v", err)
+	}
+	if hits, _ := s.Search("unrelated", 10); len(hits) != 1 {
+		t.Errorf("other conversation's messages must survive, got %d hits", len(hits))
+	}
+	convos, _ := s.ListConversations()
+	if len(convos) != 1 || convos[0].ID != kept.ID {
+		t.Errorf("ListConversations after delete = %+v, want only %q", convos, kept.ID)
+	}
+
+	for _, suffix := range []string{"", "-wal"} {
+		raw, err := os.ReadFile(filepath.Join(dir, "runyx.db"+suffix))
+		if err == nil && strings.Contains(string(raw), secret) {
+			t.Errorf("runyx.db%s still contains deleted content on disk", suffix)
+		}
+	}
+
+	if err := s.DeleteConversation(gone.ID); err != ErrNotFound {
+		t.Errorf("deleting twice = %v, want ErrNotFound", err)
+	}
+}

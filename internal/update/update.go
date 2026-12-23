@@ -13,8 +13,9 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
+
+	"github.com/furaxdev/runyx/internal/config"
 )
 
 // PublicKeyHex is the Ed25519 public key (hex-encoded) releases are
@@ -124,17 +125,8 @@ func copyFile(src, dst string) error {
 	return os.WriteFile(dst, data, info.Mode())
 }
 
-// PortableDataDir returns a data directory rooted next to the running
-// executable when RUNYX_PORTABLE=1 is set (item 30's "mode portable":
-// everything — config, models, backends — stays in one folder, e.g. on
-// a USB stick), or "" when portable mode isn't requested.
+// PortableDataDir returns the portable-mode folder next to the running
+// executable (RUNYX_PORTABLE=1), or "" when portable mode isn't requested.
 func PortableDataDir() string {
-	if os.Getenv("RUNYX_PORTABLE") != "1" {
-		return ""
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(exe), "runyx-data")
+	return config.PortableDir()
 }

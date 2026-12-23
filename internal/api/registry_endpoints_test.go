@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/furaxdev/runyx/internal/hwdetect"
@@ -73,4 +74,39 @@ func writeTempGGUF(t *testing.T) string {
 		t.Fatalf("write temp gguf: %v", err)
 	}
 	return path
+}
+
+func TestHandlePullRejectsTraversal(t *testing.T) {
+	root := t.TempDir()
+	storeDir := filepath.Join(root, "models")
+	store, err := modelstore.New(storeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	reg := &RegistryExtras{Server: &Server{Store: store}}
+	reg.RegisterRegistry(mux)
+
+	for _, body := range []string{
+		`{"repo":"attacker/repo","file":"x.gguf#/../../../.bashrc"}`,
+		`{"repo":"attacker/repo","file":"x.gguf?/../../.bashrc"}`,
+		`{"repo":"attacker/repo","file":"../../.bashrc.gguf"}`,
+		`{"repo":"attacker/repo","file":"/tmp/evil.gguf"}`,
+		`{"repo":"attacker/repo","file":"..\\..\\evil.gguf"}`,
+		`{"repo":"../..","file":"x.gguf"}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/runyx/models/pull", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400 (body %s)", body, rec.Code, rec.Body.String())
+		}
+	}
+	entries, _ := os.ReadDir(root)
+	if len(entries) != 1 {
+		t.Errorf("unexpected files written next to the store: %v", entries)
+	}
+	if entries, _ := os.ReadDir(storeDir); len(entries) != 0 {
+		t.Errorf("unexpected files written in the store: %v", entries)
+	}
 }

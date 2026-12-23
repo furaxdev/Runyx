@@ -23,6 +23,47 @@ exercised against the real network in this environment:
   parsing) and real ffmpeg conversion, but no real speech was ever
   transcribed or synthesized here.
 
+## GPU Saver (colibri): verified further than the fetchers above, but still not run end to end
+
+Unlike the two fetchers above, this session *did* get real, successful
+network access to `github.com/JustVugg/colibri` (anonymous git clone,
+and a real download of its v2.1.0 Linux release) — enough to verify
+the actual release asset names, the real (flat, no leading directory)
+archive layout, and `coli`'s real CLI flags (`serve --model --host
+--port --model-id --api-key`, `import <gguf> --out <dir>`) by running
+`coli --help`/`coli serve --help`/`coli import --help` for real and by
+extracting a real downloaded archive, rather than guessing from
+documentation. `internal/colibri`'s Fetcher, PickAsset, and
+ServeCommand/ImportCommand are built against those verified facts.
+
+**`colibri.Fetcher.Ensure` itself was then actually run against live
+GitHub, and hit the same wall as the two fetchers above**: this
+session's proxy serves anonymous `git clone` and direct
+`github.com/.../releases/download/...` asset downloads fine (both of
+which is how the verification above was done), but `api.github.com`
+calls for an unattached repository are refused outright ("GitHub
+access to this repository is not enabled for this session") — the
+exact call `Ensure` makes first, to resolve "latest" into real asset
+URLs. So `Ensure`'s release-resolution step is confirmed blocked here
+the same way `internal/backend.Fetcher`'s and `internal/voice.Fetcher`'s
+are, even though colibri's own repository content was reachable by
+other means. A real user's machine has ordinary `api.github.com`
+access and isn't affected by this.
+
+**Still not exercised, and honestly can't be from here**: no real GGUF
+file (of any size) was available in this sandbox, so `coli import` was
+only ever run against a deliberately invalid file (confirming its real
+GGUF-magic-byte validation error, not a successful conversion), and
+`coli serve` was never actually started against a real imported model
+— so the full Runyx-launches-colibri-as-a-subprocess path
+(`backend.Manager.Start` with `StartOptions.UseColibri`, through
+`waitHealthy` to a real `/health` response, through to a real
+`/v1/chat/completions` reply) is implemented and unit tested piece by
+piece but not proven end to end. A maintainer with a real large MoE
+GGUF and Python 3.10+ should run through `runyx gpu-saver import
+<model>` followed by a real chat request before trusting this feature
+in production.
+
 **Not actually blocked for a normal user**: outside this sandbox, with
 normal internet access, both fetchers hit real, public, officially
 documented release APIs and should work as-is. A maintainer with normal
@@ -108,3 +149,108 @@ in this sandbox, plus new code this session didn't get to. Not started.
 Push-to-talk and hands-free voice interaction (item 25) need a real audio
 input/output device to test the actual user experience (wake word
 detection, interruption while speaking). Not available in this sandbox.
+
+## No Mac/Xcode/Swift compiler for the iOS app
+
+`ios/` (B8 in FEATURES.md) was written entirely in this Linux sandbox,
+which has no Mac, no Xcode, and no Swift toolchain of any kind. It was
+never compiled or run interactively here. The only verification
+available is `.github/workflows/ci.yml`'s `ios` job, which runs
+XcodeGen + `xcodebuild` for both the Simulator and a real device
+(unsigned, `CODE_SIGNING_ALLOWED=NO`) on a real `macos-26` GitHub
+Actions runner, then *also* boots a real Simulator, installs and
+launches the Simulator build on it, and screenshots the result
+(`runyx-ios-simulator-screenshot` artifact) — real compiler
+verification plus a real rendered screenshot of the pairing screen
+(Liquid Glass included), but still not interactive runtime behavior
+(does pairing actually reach a real `runyx serve`, does VisionKit's
+scanner actually focus and decode a real QR code, does voice recording
+actually work). The real-device build is uploaded as a workflow
+artifact (an unsigned `.ipa`) specifically so a maintainer with no Mac
+at all can still sideload it onto a real iPhone via Sideloadly/AltStore
+PAL (their own Apple ID does the signing, not CI — see ios/README.md's
+"Installing on a real iPhone without a Mac") and get real hardware
+verification
+without ever needing Xcode. See `ios/README.md` for the honest
+status and docs/MANUAL_TESTS.md for what a human with a Mac needs to
+verify.
+
+## DuckDuckGo now challenges automated/datacenter IPs (item 20's real-network tests)
+
+`internal/websearch`'s real-network tests (`TestSearchRealDuckDuckGo`,
+`TestWebSearchOverHTTPRealNetwork`, `TestMCPServeRealSubprocess`'s
+web_search call) started failing — not because DuckDuckGo Lite's HTML
+markup changed (the regexes in `websearch.go` are unchanged and still
+correct), but because DuckDuckGo now answers requests from this
+sandbox's network (and, confirmed separately, from GitHub Actions
+runners too) with its anti-bot challenge page instead of real results:
+HTTP 202, body asking the visitor to pick squares containing a duck
+("Unfortunately, bots use DuckDuckGo too"). This is DuckDuckGo
+recognizing the request's IP as automated/datacenter traffic, which
+`internal/websearch.Client.Search` now detects explicitly
+(`ErrBotChallenge`, proven by a real, non-network unit test,
+`TestSearchDetectsBotChallenge`, against a fake server serving the same
+challenge markup) rather than silently returning zero results — before
+this fix, a challenged request looked identical to "DuckDuckGo had
+nothing for this query", which is actively misleading. The three
+real-network tests now skip (not fail) specifically on this condition,
+with the actual error message in the skip reason, while still failing
+for real on any other kind of breakage (a genuine markup change, a
+real HTTP error, etc.).
+
+**This is not something this project attempts to work around further**:
+no CAPTCHA-solving, no residential-proxy rotation, no user-agent
+spoofing beyond what was already there. §7's "web search is opt-in,
+self-labeled untrusted, no tracking params added" posture is about
+respecting the user and the sites being searched, and building evasion
+against a site's own anti-automation measure would cut directly against
+that. If DuckDuckGo's challenge becomes the normal case from CI/sandbox
+networks going forward, item 20 (web search) will just reliably skip
+its real-network coverage in those environments — the feature itself is
+unaffected for an end user running `runyx serve` from an ordinary
+residential/office network, which DuckDuckGo has no reason to challenge.
+
+## Desktop Control: Windows/macOS backends compile but were never run against a real display
+
+internal/desktopcontrol's per-platform screen-capture/input backends
+(see docs/DECISIONS.md's entry on this) were written directly against
+each OS's real API (GDI/user32 on Windows via pure-Go syscalls, Quartz/
+Core Graphics on macOS via cgo), verified only by `go build`/`go vet`
+cross-compiling for `windows/amd64` and `darwin/arm64` in this sandbox
+-- there is no Windows or macOS machine anywhere in this repository's
+sandbox to actually run them against. CI's `windows-release` leg only
+cross-compiles (no native Windows runner in that job), and
+`darwin-release`'s native macos-26 runner only smoke-tests
+`runyx version`, nothing GUI-interactive. **Impact**: the Windows
+SendInput/GetDIBits struct layouts and the macOS CGEvent/
+CGImageDestination calls are correct by careful reading of each
+platform's documented C struct layout and API contracts, not by having
+actually clicked a real button or captured a real pixel on either OS.
+
+**The Linux backend is the one real exception**: it was verified for
+real, in this very sandbox and in CI, against an actual (virtual, via
+Xvfb) X server -- see `TestLinuxControllerAgainstRealXServer` in
+`internal/desktopcontrol/controller_linux_test.go`, which does a real
+GetImage capture and real XTEST FakeInput calls over a real X11
+connection, not a fake one.
+
+**Known, documented limitation, not a bug**: Linux `TypeText` only
+covers Latin-1 (U+0000-U+00FF -- every character French needs, plus
+ASCII) and only characters whose keysym already exists somewhere in
+the live keyboard layout (a bare Xvfb server with no xkbcomp layout
+loaded has no accented keys bound at all, confirmed live by that same
+test). A full, universal fix (temporarily remapping a spare keycode via
+`ChangeKeyboardMapping`, the way `xdotool type` handles arbitrary
+Unicode) is a real follow-up, not attempted here given the scope
+already covered. Windows and macOS have no such limitation: SendInput's
+`KEYEVENTF_UNICODE` and `CGEventKeyboardSetUnicodeString` both accept
+any Unicode code point directly.
+
+Recommended real next step, if a Windows or macOS machine becomes
+available: run `internal/desktopcontrol`'s test suite there directly
+(no code changes needed -- `TestLinuxControllerAgainstRealXServer`'s
+Linux-only build tag is the only platform-gated test file; a similar
+`controller_windows_test.go`/`controller_darwin_test.go` doing the
+equivalent real round-trip, e.g. screenshotting after opening Notepad/
+TextEdit and typing into it, would close this gap the same way the
+Linux one already is).

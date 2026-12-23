@@ -9,7 +9,8 @@ import { highlightLine, type Token } from "./highlight.js";
 import { graphemes, stringWidth } from "../term/width.js";
 import { wrapText } from "../widgets/text.js";
 import type { BlockNode, InlineNode, SourceSpan } from "./types.js";
-import { inlineToPlainText } from "./inline.js";
+import { inlineToPlainText, linkSuffix } from "./inline.js";
+import { safeHyperlinkUrl } from "../term/sanitize.js";
 
 export interface StyledSpan {
   text: string;
@@ -233,7 +234,10 @@ function flattenInline(nodes: InlineNode[], italicSupported: boolean, inherited:
     } else if (n.kind === "code") {
       out.push({ text: n.text, colorToken: "string", ...inherited });
     } else if (n.kind === "link") {
-      out.push({ text: n.text, linkUrl: n.url, underline: true, colorToken: "accent", ...inherited });
+      const url = safeHyperlinkUrl(n.url);
+      out.push({ text: n.text, ...(url ? { linkUrl: url } : {}), underline: true, colorToken: "accent", ...inherited });
+      const suffix = linkSuffix(n.text, n.url);
+      if (suffix) out.push({ text: suffix, colorToken: "muted", ...inherited });
     } else if (n.kind === "bold") {
       out.push(...flattenInline(n.children, italicSupported, { ...inherited, bold: true }));
     } else if (n.kind === "italic") {

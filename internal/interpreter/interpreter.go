@@ -57,9 +57,10 @@ func (i *Interpreter) timeout() time.Duration {
 }
 
 // Run executes code and returns its result. The script is written to a
-// temp file inside WorkDir (not passed via -c) so stack traces show
-// sensible context and so relative file writes (e.g. a saved chart)
-// land in WorkDir where NewFiles can find them.
+// per-run temp directory (not passed via -c, so stack traces show
+// sensible context) and runs with WorkDir as its current directory so
+// relative file writes (e.g. a saved chart) land where NewFiles can
+// find them. On timeout the whole process tree is killed.
 func (i *Interpreter) Run(ctx context.Context, code string) (RunResult, error) {
 	if i.WorkDir == "" {
 		return RunResult{}, fmt.Errorf("interpreter: WorkDir is required")
@@ -73,17 +74,23 @@ func (i *Interpreter) Run(ctx context.Context, code string) (RunResult, error) {
 		return RunResult{}, err
 	}
 
-	scriptPath := filepath.Join(i.WorkDir, ".runyx_script.py")
-	if err := os.WriteFile(scriptPath, []byte(code), 0o644); err != nil {
+	scriptDir, err := os.MkdirTemp("", "runyx-interpreter-")
+	if err != nil {
+		return RunResult{}, err
+	}
+	defer os.RemoveAll(scriptDir)
+	scriptPath := filepath.Join(scriptDir, "script.py")
+	if err := os.WriteFile(scriptPath, []byte(code), 0o600); err != nil {
 		return RunResult{}, fmt.Errorf("write script: %w", err)
 	}
-	defer os.Remove(scriptPath)
 
 	ctx, cancel := context.WithTimeout(ctx, i.timeout())
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, i.pythonPath(), filepath.Base(scriptPath))
+	cmd := exec.CommandContext(ctx, i.pythonPath(), scriptPath)
 	cmd.Dir = i.WorkDir
+	killTree(cmd)
+	cmd.WaitDelay = 2 * time.Second
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH")} // strip everything else: no inherited tokens/secrets
 
 	var stdout, stderr bytes.Buffer
@@ -120,9 +127,6 @@ func listFiles(dir string) (map[string]bool, error) {
 	}
 	set := map[string]bool{}
 	for _, e := range entries {
-		if e.Name() == ".runyx_script.py" {
-			continue
-		}
 		set[e.Name()] = true
 	}
 	return set, nil

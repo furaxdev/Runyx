@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -24,6 +26,7 @@ type Result struct {
 	SnapshotID string    `json:"snapshot_id"`
 	StartedAt  time.Time `json:"started_at"`
 	Duration   string    `json:"duration"`
+	RiskReason string    `json:"risk_reason,omitempty"`
 }
 
 // AuditEntry is one line of the audit log (JSONL — one JSON object per
@@ -36,6 +39,7 @@ type AuditEntry struct {
 	Approved   bool          `json:"approved"`
 	ApprovalBy ApprovalScope `json:"approval_scope"`
 	ExitCode   int           `json:"exit_code"`
+	Risk       string        `json:"risk,omitempty"`
 	Error      string        `json:"error,omitempty"`
 }
 
@@ -46,10 +50,15 @@ type Agent struct {
 	Policy      Policy
 	Approve     ApprovalFunc
 	AuditLogDir string // directory for audit.jsonl; "" disables audit logging
+	// SnapshotDir holds the agent's private snapshot repositories; ""
+	// means AuditLogDir, or a temporary directory if that is "" too.
+	SnapshotDir string
 
 	mu               sync.Mutex
-	sessionApprovals map[string]bool // reason -> approved, for ApprovalSession
-	alwaysApprovals  map[string]bool // reason -> approved, persisted across the Agent's lifetime (in-memory; see Decisions for why not yet persisted to disk)
+	sessionApprovals map[string]bool // approvalKey -> approved, for ApprovalSession
+	alwaysApprovals  map[string]bool // approvalKey -> approved, for the Agent's lifetime (in-memory)
+	snapshots        map[string]bool // snapshot IDs this agent issued; Undo accepts only these
+	tempSnapshotDir  string
 }
 
 // New returns an Agent ready to execute commands under policy.
@@ -59,6 +68,7 @@ func New(policy Policy, approve ApprovalFunc) *Agent {
 		Approve:          approve,
 		sessionApprovals: map[string]bool{},
 		alwaysApprovals:  map[string]bool{},
+		snapshots:        map[string]bool{},
 	}
 }
 
@@ -68,6 +78,9 @@ func New(policy Policy, approve ApprovalFunc) *Agent {
 // "sometimes unlogged."
 func (a *Agent) Execute(ctx context.Context, command string, args []string, reason string) (Result, error) {
 	req := Request{Command: command, Args: args, WorkDir: a.Policy.WorkDir, Reason: reason}
+	if risk := RiskOf(req); risk != "" {
+		req.Risky, req.RiskReason = true, risk
+	}
 
 	if err := a.Policy.Validate(req); err != nil {
 		a.audit(AuditEntry{Timestamp: time.Now(), Command: command, Args: args, Reason: reason, Approved: false, Error: err.Error()})
@@ -77,7 +90,7 @@ func (a *Agent) Execute(ctx context.Context, command string, args []string, reas
 	allowed, scope := a.resolveApproval(ctx, req)
 	if !allowed {
 		err := fmt.Errorf("command refused by user: %s", req.String())
-		a.audit(AuditEntry{Timestamp: time.Now(), Command: command, Args: args, Reason: reason, Approved: false, ApprovalBy: ApprovalDenied, Error: err.Error()})
+		a.audit(AuditEntry{Timestamp: time.Now(), Command: command, Args: args, Reason: reason, Approved: false, ApprovalBy: ApprovalDenied, Risk: req.RiskReason, Error: err.Error()})
 		return Result{}, err
 	}
 
@@ -87,13 +100,20 @@ func (a *Agent) Execute(ctx context.Context, command string, args []string, reas
 	}
 
 	var snapshotID string
+	var repo snapshotRepo
+	haveRepo := false
 	if gitAvailable() {
-		snapshotID, err = Snapshot(ctx, absWorkDir, "before: "+req.String())
-		if err != nil {
-			// Snapshotting failure shouldn't silently skip undo support;
-			// surface it, but still let the command run — a user who
-			// explicitly approved a command expects it to run.
-			snapshotID = ""
+		if repo, err = a.snapshotRepo(absWorkDir); err == nil {
+			haveRepo = true
+			// A failed snapshot leaves snapshotID empty (no undo point)
+			// but still runs the command the user explicitly approved.
+			if snapshotID, err = repo.Snapshot(ctx, "before: "+req.String()); err == nil {
+				a.mu.Lock()
+				a.snapshots[snapshotID] = true
+				a.mu.Unlock()
+			} else {
+				snapshotID = ""
+			}
 		}
 	}
 
@@ -115,8 +135,8 @@ func (a *Agent) Execute(ctx context.Context, command string, args []string, reas
 	}
 
 	diff := ""
-	if gitAvailable() {
-		diff, _ = Diff(ctx, absWorkDir, snapshotID)
+	if haveRepo && snapshotID != "" {
+		diff, _ = repo.Diff(ctx, snapshotID)
 	}
 
 	// A command's own output can contain a secret it merely echoed
@@ -131,23 +151,33 @@ func (a *Agent) Execute(ctx context.Context, command string, args []string, reas
 	result := Result{
 		Command: command, Args: args, Stdout: redactedStdout, Stderr: redactedStderr,
 		ExitCode: exitCode, Diff: diff, SnapshotID: snapshotID, StartedAt: start, Duration: time.Since(start).String(),
+		RiskReason: req.RiskReason,
 	}
 
 	a.audit(AuditEntry{
 		Timestamp: start, Command: command, Args: args, Reason: reason,
-		Approved: true, ApprovalBy: scope, ExitCode: exitCode, Error: errString(runErr),
+		Approved: true, ApprovalBy: scope, ExitCode: exitCode, Risk: req.RiskReason, Error: errString(runErr),
 	})
 	return result, nil
 }
 
+// approvalKey identifies the exact command a standing approval covers:
+// never the model-chosen Reason, which any other command could reuse.
+func approvalKey(req Request) string {
+	data, _ := json.Marshal([]any{req.WorkDir, req.Command, req.Args})
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 // resolveApproval checks standing approvals before asking the user.
 func (a *Agent) resolveApproval(ctx context.Context, req Request) (bool, ApprovalScope) {
+	key := approvalKey(req)
 	a.mu.Lock()
-	if a.alwaysApprovals[req.Reason] {
+	if a.alwaysApprovals[key] {
 		a.mu.Unlock()
 		return true, ApprovalAlways
 	}
-	if a.sessionApprovals[req.Reason] {
+	if a.sessionApprovals[key] {
 		a.mu.Unlock()
 		return true, ApprovalSession
 	}
@@ -161,9 +191,9 @@ func (a *Agent) resolveApproval(ctx context.Context, req Request) (bool, Approva
 		a.mu.Lock()
 		switch scope {
 		case ApprovalSession:
-			a.sessionApprovals[req.Reason] = true
+			a.sessionApprovals[key] = true
 		case ApprovalAlways:
-			a.alwaysApprovals[req.Reason] = true
+			a.alwaysApprovals[key] = true
 		}
 		a.mu.Unlock()
 	}
@@ -171,13 +201,44 @@ func (a *Agent) resolveApproval(ctx context.Context, req Request) (bool, Approva
 }
 
 // Undo resets the working directory to a prior snapshot, surfaced for
-// the UI's "annuler" action.
+// the UI's "annuler" action. Only snapshot IDs this agent issued are
+// accepted.
 func (a *Agent) Undo(ctx context.Context, snapshotID string) error {
+	a.mu.Lock()
+	issued := a.snapshots[snapshotID]
+	a.mu.Unlock()
+	if !issued {
+		return fmt.Errorf("unknown snapshot id %q", snapshotID)
+	}
 	absWorkDir, err := mustAbs(a.Policy.WorkDir)
 	if err != nil {
 		return err
 	}
-	return Undo(ctx, absWorkDir, snapshotID)
+	repo, err := a.snapshotRepo(absWorkDir)
+	if err != nil {
+		return err
+	}
+	return repo.Undo(ctx, snapshotID)
+}
+
+func (a *Agent) snapshotRepo(absWorkDir string) (snapshotRepo, error) {
+	base := a.SnapshotDir
+	if base == "" {
+		base = a.AuditLogDir
+	}
+	if base == "" {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.tempSnapshotDir == "" {
+			dir, err := os.MkdirTemp("", "runyx-agent-snapshots-")
+			if err != nil {
+				return snapshotRepo{}, err
+			}
+			a.tempSnapshotDir = dir
+		}
+		base = a.tempSnapshotDir
+	}
+	return newSnapshotRepo(base, absWorkDir), nil
 }
 
 func (a *Agent) audit(entry AuditEntry) {

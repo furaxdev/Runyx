@@ -9,6 +9,7 @@
     MessageSquare,
     Package,
     ShieldCheck,
+    Code,
     PanelLeftClose,
     PanelLeftOpen,
     Plus,
@@ -19,12 +20,13 @@
     Star,
     SettingsIcon,
     Pencil,
+    Trash2,
     Check,
     X,
   } from "./icons";
 
-  export let view: "home" | "chat" | "models" | "agent" | "settings" | "pairing";
-  export let onTab: (v: "home" | "models" | "agent") => void;
+  export let view: "home" | "chat" | "models" | "agent" | "settings" | "pairing" | "code";
+  export let onTab: (v: "home" | "models" | "agent" | "code") => void;
   export let onOpenSettings: () => void;
   export let conversations: Conversation[] = [];
   export let activeId: string | null = null;
@@ -33,6 +35,7 @@
   export let onTogglePin: (id: string, pinned: boolean) => void;
   export let onOpenDownloads: () => void;
   export let onRename: (id: string, title: string) => void;
+  export let onDelete: (id: string) => void;
   export let reduceMotion = false;
 
   // Easter egg 2/3: click the logo mark 7 times quickly and it spins
@@ -76,6 +79,11 @@
 
   function cancelRename() {
     renamingId = null;
+  }
+
+  function confirmDelete(c: Conversation) {
+    const name = c.Title || c.Model || "this conversation";
+    if (window.confirm(`Delete "${name}" and all its messages? This cannot be undone.`)) onDelete(c.ID);
   }
 
   // Minimal Svelte action: focuses (and selects) an input the instant
@@ -172,6 +180,10 @@
       <ShieldCheck size={17} aria-hidden="true" />
       {#if !collapsed}<span>Agent</span>{/if}
     </button>
+    <button class="tab" class:active={view === "code"} title="Code" aria-label="Code" on:click={() => onTab("code")}>
+      <Code size={17} aria-hidden="true" />
+      {#if !collapsed}<span>Code</span>{/if}
+    </button>
   </div>
 
   {#if !collapsed}
@@ -241,6 +253,9 @@
                 </button>
                 <button class="pin rename" title="Rename" aria-label="Rename conversation" on:click={() => startRename(c)}>
                   <Pencil size={12} aria-hidden="true" />
+                </button>
+                <button class="pin rename" title="Delete" aria-label="Delete conversation" on:click={() => confirmDelete(c)}>
+                  <Trash2 size={12} aria-hidden="true" />
                 </button>
                 <button class="pin" title={c.Pinned ? "Unpin" : "Pin"} on:click={() => onTogglePin(c.ID, !c.Pinned)}>
                   <Star size={13} fill={c.Pinned ? "currentColor" : "none"} aria-hidden="true" />

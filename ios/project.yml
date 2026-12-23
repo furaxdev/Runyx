@@ -1,0 +1,66 @@
+name: Runyx
+options:
+  bundleIdPrefix: dev.furax
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    # iPhone only (1), not universal (1,2 = iPhone+iPad): the Android
+    # app has no tablet-specific layout either, and the new
+    # Chat/Models/Settings TabView (see docs/DECISIONS.md's
+    # 2026-12-10 entries) showed a real, reproducible rendering bug --
+    # duplicated composer/tab-bar content -- that's consistent with a
+    # universal binary trying to reconcile two different adaptive
+    # TabView presentations (iPhone's bottom bar vs. iPad's sidebar).
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Runyx:
+    type: application
+    platform: iOS
+    sources:
+      - path: Runyx
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.furax.runyx
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: Runyx/Info.plist
+        ENABLE_PREVIEWS: true
+    scheme:
+      testTargets:
+        - RunyxUITests
+  # UI test target (CI-only, see .github/workflows/ci.yml's "ios" job):
+  # drives the real app, via XCUITest, through pairing against a real
+  # `runyx serve` the CI job starts -- not a mock, not a unit test of
+  # the parsing logic alone, the actual SwiftUI pairing screen typing a
+  # real pairing URL and tapping the real "Pair" button.
+  RunyxUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: RunyxUITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.furax.runyx.RunyxUITests
+        # The build setting Xcode's own UI sets when you pick a
+        # "Target Application" for a UI test target -- without it,
+        # XCUIApplication() has nothing to launch ("No target
+        # application path specified via test configuration", the
+        # exact failure this caused on the first real CI run).
+        TEST_TARGET_NAME: Runyx
+        # Unlike the app target, which needs NSAppTransportSecurity's
+        # nested dict (hence its own static Info.plist, see the
+        # 2026-12-06 entry in docs/DECISIONS.md), a UI test bundle has
+        # nothing custom to declare -- generating one is the normal,
+        # recommended default, and is also what code signing requires
+        # to exist at all (its absence is what made the previous real
+        # CI run fail with "Cannot code sign because the target does
+        # not have an Info.plist file").
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: Runyx

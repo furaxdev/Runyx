@@ -3,6 +3,7 @@
 import { type ColorLevel, type RGB } from "./color.js";
 import { CURSOR_HIDE, RESET_SGR, SYNC_BEGIN, SYNC_END, cursorTo, hyperlink, sgr, type SGRAttrs } from "./ansi.js";
 import { graphemes } from "./width.js";
+import { cellSafeText } from "./sanitize.js";
 
 export interface Cell {
   /** Grapheme cluster text; "" marks the trailing cell of a wide (width-2) cluster. */
@@ -114,6 +115,7 @@ export class Screen {
    */
   setCluster(row: number, col: number, text: string, width: 1 | 2, style: Partial<Omit<Cell, "text" | "width">>): void {
     if (!this.inBounds(row, col)) return;
+    text = cellSafeText(text) || " ";
     const idx = row * this.width + col;
     const base = this.back[idx]!;
     this.back[idx] = { ...base, ...style, text, width };
@@ -131,7 +133,7 @@ export class Screen {
    */
   writeText(row: number, col: number, text: string, style: Partial<Omit<Cell, "text" | "width">> = {}): number {
     let c = col;
-    for (const g of graphemes(text)) {
+    for (const g of graphemes(cellSafeText(text))) {
       if (c >= this.width) break;
       this.setCluster(row, c, g.text, g.width, style);
       c += g.width;

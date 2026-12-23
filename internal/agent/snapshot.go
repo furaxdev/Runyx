@@ -2,103 +2,72 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
-// ensureGitRepo makes sure dir is a git repository, initializing one
-// (with an initial commit so there's a baseline to diff/reset against)
-// if it isn't already — this is what makes "undo via git snapshot"
-// possible even in a directory the user never ran `git init` in.
-func ensureGitRepo(ctx context.Context, dir string) error {
-	if isGitRepo(ctx, dir) {
-		return nil
-	}
-	if err := runGit(ctx, dir, "init"); err != nil {
-		return fmt.Errorf("git init: %w", err)
-	}
-	if err := runGit(ctx, dir, "config", "user.email", "runyx@localhost"); err != nil {
-		return err
-	}
-	if err := runGit(ctx, dir, "config", "user.name", "Runyx Agent"); err != nil {
-		return err
-	}
-	if err := runGit(ctx, dir, "add", "-A"); err != nil {
-		return err
-	}
-	// --allow-empty: a brand-new directory may have nothing to add yet.
-	if err := runGit(ctx, dir, "commit", "--allow-empty", "-m", "runyx: initial snapshot"); err != nil {
-		return fmt.Errorf("initial commit: %w", err)
-	}
-	return nil
+// snapshotRepo is a private git repository whose git dir lives under
+// the agent's own data directory and whose work tree is WorkDir. It
+// never reads or writes a repository the user owns (an enclosing repo,
+// or a .git inside WorkDir), and never runs hooks, fsmonitor or
+// signing programs: every invocation disables them and ignores the
+// user's global/system git config.
+type snapshotRepo struct {
+	gitDir  string
+	workDir string
 }
 
-func isGitRepo(ctx context.Context, dir string) bool {
-	cmd := exec.CommandContext(ctx, "git", "rev-parse", "--is-inside-work-tree")
-	cmd.Dir = dir
-	return cmd.Run() == nil
+// newSnapshotRepo returns the snapshot repository for workDir, kept
+// under baseDir/snapshots/<hash of workDir>.
+func newSnapshotRepo(baseDir, workDir string) snapshotRepo {
+	sum := sha256.Sum256([]byte(workDir))
+	return snapshotRepo{
+		gitDir:  filepath.Join(baseDir, "snapshots", hex.EncodeToString(sum[:16])),
+		workDir: workDir,
+	}
 }
 
-func runGit(ctx context.Context, dir string, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
+func (s snapshotRepo) command(ctx context.Context, args ...string) *exec.Cmd {
+	full := append([]string{
+		"-c", "core.hooksPath=" + os.DevNull,
+		"-c", "core.fsmonitor=false",
+		"-c", "commit.gpgsign=false",
+		"-c", "user.name=Runyx Agent",
+		"-c", "user.email=runyx@localhost",
+	}, args...)
+	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd.Dir = s.workDir
+	env := []string{}
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = append(env,
+		"GIT_DIR="+s.gitDir,
+		"GIT_WORK_TREE="+s.workDir,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL="+os.DevNull,
+	)
+	return cmd
+}
+
+func (s snapshotRepo) run(ctx context.Context, args ...string) error {
+	out, err := s.command(ctx, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
-// Snapshot commits the working tree's current state (including
-// untracked files) under a label, returning the commit hash so a later
-// Undo can target it precisely.
-func Snapshot(ctx context.Context, dir, label string) (string, error) {
-	if err := ensureGitRepo(ctx, dir); err != nil {
-		return "", err
-	}
-	if err := runGit(ctx, dir, "add", "-A"); err != nil {
-		return "", err
-	}
-	if err := runGit(ctx, dir, "commit", "--allow-empty", "-m", "runyx snapshot: "+label); err != nil {
-		return "", err
-	}
-	return gitOutput(ctx, dir, "rev-parse", "HEAD")
-}
-
-// Diff returns the working tree's changes since a prior snapshot commit
-// (or since HEAD if since is empty), for the "diff preview" requirement
-// — shown to the user before/after a command runs.
-func Diff(ctx context.Context, dir, since string) (string, error) {
-	if since == "" {
-		since = "HEAD"
-	}
-	if err := runGit(ctx, dir, "add", "-A"); err != nil {
-		return "", err
-	}
-	out, err := gitOutput(ctx, dir, "diff", "--cached", since)
-	if err != nil {
-		return "", err
-	}
-	// Undo the staging Diff performed just to compute it, so it doesn't
-	// change repo state as a side effect of merely inspecting it.
-	runGit(ctx, dir, "reset")
-	return out, nil
-}
-
-// Undo hard-resets the working tree to a prior snapshot commit. This is
-// the only operation in this package allowed to discard uncommitted
-// changes outside WorkDir's own history — and even then only within
-// WorkDir, since every git command here runs with Dir=WorkDir.
-func Undo(ctx context.Context, dir, commitHash string) error {
-	return runGit(ctx, dir, "reset", "--hard", commitHash)
-}
-
-func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
+func (s snapshotRepo) output(ctx context.Context, args ...string) (string, error) {
+	cmd := s.command(ctx, args...)
 	out, err := cmd.Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -109,14 +78,73 @@ func gitOutput(ctx context.Context, dir string, args ...string) (string, error) 
 	return strings.TrimSpace(string(out)), nil
 }
 
+func (s snapshotRepo) ensure(ctx context.Context) error {
+	if _, err := os.Stat(filepath.Join(s.gitDir, "HEAD")); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(s.gitDir, 0o700); err != nil {
+		return err
+	}
+	if err := s.run(ctx, "init", "--quiet"); err != nil {
+		return fmt.Errorf("git init: %w", err)
+	}
+	if rel, err := filepath.Rel(s.workDir, s.gitDir); err == nil && within(s.workDir, s.gitDir) {
+		exclude := "/" + filepath.ToSlash(rel) + "/\n"
+		_ = os.WriteFile(filepath.Join(s.gitDir, "info", "exclude"), []byte(exclude), 0o600)
+	}
+	return nil
+}
+
+// Snapshot commits the working tree's current state (including
+// untracked files) under a label, returning the commit hash so a later
+// Undo can target it precisely.
+func (s snapshotRepo) Snapshot(ctx context.Context, label string) (string, error) {
+	if err := s.ensure(ctx); err != nil {
+		return "", err
+	}
+	if err := s.run(ctx, "add", "-A"); err != nil {
+		return "", err
+	}
+	if err := s.run(ctx, "commit", "--quiet", "--no-verify", "--allow-empty", "-m", "runyx snapshot: "+label); err != nil {
+		return "", err
+	}
+	return s.output(ctx, "rev-parse", "HEAD")
+}
+
+// Diff returns the working tree's changes since a prior snapshot commit
+// (or since HEAD if since is empty).
+func (s snapshotRepo) Diff(ctx context.Context, since string) (string, error) {
+	if since == "" {
+		since = "HEAD"
+	}
+	if err := s.run(ctx, "add", "-A"); err != nil {
+		return "", err
+	}
+	out, err := s.output(ctx, "diff", "--no-ext-diff", "--no-textconv", "--cached", since)
+	if err != nil {
+		return "", err
+	}
+	_ = s.run(ctx, "reset", "--quiet")
+	return out, nil
+}
+
+var commitHashRe = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// Undo hard-resets the working tree to a prior snapshot commit.
+func (s snapshotRepo) Undo(ctx context.Context, commitHash string) error {
+	if !commitHashRe.MatchString(commitHash) {
+		return fmt.Errorf("invalid snapshot id %q", commitHash)
+	}
+	return s.run(ctx, "reset", "--quiet", "--hard", commitHash)
+}
+
 func gitAvailable() bool {
 	_, err := exec.LookPath("git")
 	return err == nil
 }
 
-// mustAbs is a small helper used by callers needing a clean absolute
-// path before running a command, kept here since snapshot.go already
-// imports path/filepath and os for directory checks.
+// mustAbs returns path as a clean absolute directory path, with
+// symlinks resolved so the snapshot repo key is stable.
 func mustAbs(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -124,6 +152,9 @@ func mustAbs(path string) (string, error) {
 	}
 	if info, err := os.Stat(abs); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("%s is not a directory", abs)
+	}
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = r
 	}
 	return abs, nil
 }
