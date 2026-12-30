@@ -1,0 +1,14 @@
+{
+  "name": "runyx-cloud",
+  "private": true,
+  "description": "Runyx's optional cloud API (accounts, subscriptions), deployed as Vercel functions from ../api",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "bun-types": "1.1.42",
+    "typescript": "5.7.2"
+  }
+}

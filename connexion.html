@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Connexion à Runyx</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#2F4B7C">
+<!-- This page only reads the sign-in link's fragment and shows it. It
+     talks to nobody: no network access is allowed at all. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@500&family=Newsreader:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#FAF7F0; --soft:#F1ECE0; --ink:#1B2233; --muted:#5C6371; --line:#E3DCCC;
+  --blue:#2F4B7C; --blue-ink:#FFFFFF; --err:#B3492F;
+  --serif:"Newsreader",Georgia,"Times New Roman",serif;
+  --sans:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{--paper:#1B1A18;--soft:#242320;--ink:#EDE8DD;--muted:#A19C90;--line:#37342E;--blue:#6F8FCB;--blue-ink:#14161C;--err:#E08066;color-scheme:dark}
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--paper);color:var(--ink);font:400 16px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+main{width:100%;max-width:460px;background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:32px}
+.brand{font-family:var(--serif);font-size:1.4rem;font-weight:500;letter-spacing:-.01em;margin:0 0 20px}
+h1{font-family:var(--serif);font-weight:500;font-size:1.7rem;line-height:1.15;letter-spacing:-.015em;margin:0 0 8px}
+p{margin:0 0 16px;color:var(--muted)}
+.code{display:block;width:100%;padding:14px 16px;margin:4px 0 16px;background:var(--paper);border:1px solid var(--line);border-radius:12px;color:var(--blue);font:500 15px/1.4 var(--mono);word-break:break-all;user-select:all}
+button{display:inline-flex;align-items:center;justify-content:center;padding:12px 20px;border:0;border-radius:10px;background:var(--blue);color:var(--blue-ink);font:600 15px var(--sans);cursor:pointer}
+button:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.small{font-size:.85rem;margin:16px 0 0}
+.err{color:var(--err)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <p class="brand">Runyx</p>
+
+  <section id="ok" hidden>
+    <h1>Te voilà connecté</h1>
+    <p>Copie ce code et colle-le dans Runyx, sur ton PC (Réglages &gt; Runyx Pro).</p>
+    <output id="code" class="code" aria-live="polite"></output>
+    <button id="copy" type="button">Copier le code</button>
+    <p class="small">Ce code vaut un mot de passe : ne le partage pas. Il ne sert qu'une fois. Tu peux fermer cet onglet ensuite.</p>
+  </section>
+
+  <section id="ko" hidden>
+    <h1>Ce lien ne marche plus</h1>
+    <p id="why" class="err"></p>
+    <p>Retourne dans Runyx (Réglages &gt; Runyx Pro) et demande un nouveau lien par e-mail.</p>
+  </section>
+
+  <section id="empty" hidden>
+    <h1>Connexion à Runyx</h1>
+    <p>Cette page s'ouvre depuis le lien que Runyx t'envoie par e-mail. Demande-le dans Réglages &gt; Runyx Pro sur ton PC.</p>
+  </section>
+</main>
+<script>
+(function () {
+  var hash = location.hash.replace(/^#/, "");
+  var p = new URLSearchParams(hash);
+  // Do not leave the tokens in the address bar or the history.
+  history.replaceState(null, "", location.pathname);
+  var show = function (id) { document.getElementById(id).hidden = false; };
+  var rt = p.get("refresh_token");
+  if (rt && /^[A-Za-z0-9._-]{4,300}$/.test(rt)) {
+    var code = "rx-" + rt;
+    var out = document.getElementById("code");
+    out.textContent = code;
+    document.getElementById("copy").addEventListener("click", function () {
+      var btn = this;
+      var done = function () { btn.textContent = "Copié"; setTimeout(function () { btn.textContent = "Copier le code"; }, 2000); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(done, function () { select(out); });
+      } else { select(out); }
+    });
+    function select(el) {
+      var r = document.createRange(); r.selectNodeContents(el);
+      var s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    }
+    show("ok");
+  } else if (p.get("error") || p.get("error_description")) {
+    var d = p.get("error_description") || p.get("error");
+    var expired = /expired|invalid/i.test(p.get("error_code") || d || "");
+    document.getElementById("why").textContent = expired
+      ? "Il a expiré ou il a déjà servi (certaines messageries l'ouvrent avant toi)."
+      : "Supabase a refusé la connexion.";
+    show("ko");
+  } else {
+    show("empty");
+  }
+})();
+</script>
+</body>
+</html>

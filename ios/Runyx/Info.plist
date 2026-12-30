@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleDisplayName</key>
+	<string>Runyx</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+
+	<!-- Runyx only ever talks to a paired PC on the user's own LAN,
+	     over HTTPS pinned to the PC's self-signed certificate
+	     fingerprint (see Networking/RunyxClient.swift).
+	     NSAllowsLocalNetworking exempts only local-network addresses
+	     (private ranges, loopback, .local names, link-local) from ATS,
+	     without relaxing it for internet hosts; parsePairingURL in
+	     Models/PairedHost.swift refuses to pair with anything outside
+	     those ranges in the first place. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+
+	<!-- A `.local` hostname in a pairing code (mDNS) resolves through
+	     the system's local-network-aware resolver, which iOS gates
+	     behind the Local Network permission prompt, same as Bonjour
+	     browsing would be. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Runyx connects to your paired PC over your local network.</string>
+
+	<key>NSCameraUsageDescription</key>
+	<string>Runyx uses the camera to scan your PC's pairing QR code, and to attach photos to a chat message.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Runyx records a short clip when you use push-to-talk, and sends it to your paired PC to be transcribed.</string>
+
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>
