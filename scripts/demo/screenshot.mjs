@@ -63,7 +63,46 @@ async function setPrefs(page, theme, reduceMotion) {
   );
 }
 
-// The demo's browser tab is not the admin tab (it never saw this boot's
+// Since the admin-secret change, only a tab that carries this boot's
+// admin secret may list or pair devices (the Agent page is empty without
+// it). The daemon keeps the secret in admin.token inside its data dir;
+// the app picks it up from the URL fragment, like `runyx open` does.
+function findFile(dir, name, depth) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return "";
+  }
+  for (const e of entries) {
+    if (e.isFile() && e.name === name) return path.join(dir, e.name);
+  }
+  if (depth <= 0) return "";
+  for (const e of entries) {
+    if (e.isDirectory()) {
+      const hit = findFile(path.join(dir, e.name), name, depth - 1);
+      if (hit) return hit;
+    }
+  }
+  return "";
+}
+
+function adminFragment() {
+  for (const root of [process.env.XDG_DATA_HOME, process.env.RUNYX_HOME]) {
+    if (!root) continue;
+    const file = findFile(root, "admin.token", 4);
+    if (!file) continue;
+    const secret = fs.readFileSync(file, "utf8").trim();
+    if (/^[0-9a-f]{64}$/.test(secret)) return `#admin=${secret}`;
+  }
+  console.error("no admin.token found: the demo tab will not be an admin tab");
+  return "";
+}
+
+const ADMIN_FRAGMENT = adminFragment();
+
+// If the tab still is not the admin tab, the app shows a "no admin rights"
+// banner instead (it never saw this boot's
 // admin secret), so the app shows its "no admin rights" banner, a fixed
 // box at the bottom of the page that covers the composer's buttons and
 // blocks clicks. Close it; it appears a moment after load, once the
@@ -82,7 +121,7 @@ async function reload(page) {
 }
 
 async function gotoReady(page) {
-  await page.goto(DEMO_URL, { waitUntil: "load" });
+  await page.goto(DEMO_URL + ADMIN_FRAGMENT, { waitUntil: "load" });
   await dismissAdminNotice(page);
   await killAnimations(page);
   // Not `nav`: the sidebar is deliberately display:none below 760px
